@@ -48,7 +48,7 @@ const createResilientSessionStore = () => {
     const pgSession = require('connect-pg-simple')(session);
     const pgStore = new pgSession({
       pool,
-      createTableIfMissing: true,
+      createTableIfMissing: !pool.isCloudSql,
       pruneSessionInterval: process.env.VERCEL ? false : 900,
       errorLog: (err) => {
         console.error('[Session] PostgreSQL store error:', err && err.message ? err.message : err);
@@ -169,8 +169,13 @@ app.use((req, res, next) => {
   res.locals.hasMessages = msgs.length > 0;
   res.locals.csrfToken = typeof req.csrfToken === 'function' ? req.csrfToken() : '';
   res.locals.googleAuthEnabled = authRouter.isGoogleAuthEnabled;
+  res.locals.hasFirebaseAuth = authRouter.hasFirebaseAuth;
+  res.locals.hasGoogleOAuth = authRouter.hasGoogleOAuth;
+  res.locals.firebaseWebConfig = authRouter.firebaseWebConfig;
   res.locals.allowedDomains = authRouter.allowedDomains;
   res.locals.syncfusionLicenseKey = process.env.SYNCFUSION_LICENSE_KEY || '';
+  const role = req.user ? authRouter.resolveUserRole(req.user) : 'employee';
+  res.locals.menuPartial = role === 'admin' ? 'all_menu' : role === 'hr' ? 'hr_menu' : 'emp_menu';
   if (req.session) {
     req.session.messages = [];
   }
@@ -302,7 +307,7 @@ app.get('*', (req, res) => {
     return res.render('login');
   }
   res.locals.filter = null;
-  return res.render('index', { user: req.user });
+  return res.render('index', { user: req.user, menuPartial: res.locals.menuPartial });
 });
 
 // 404 handler for unmatched non-GET routes

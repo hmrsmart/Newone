@@ -11,7 +11,6 @@ const ensureLoggedIn = requireApiAuth;
 const UPLOADS_ROOT = process.env.VERCEL
   ? path.resolve('/tmp', 'uploads')
   : path.resolve(__dirname, '..', 'public', 'uploads');
-const VIEWS_DIR = path.resolve(__dirname, '..', 'views');
 
 const MENU_BY_ROLE = new Map([
   ['admin', 'all_menu.ejs'],
@@ -215,12 +214,8 @@ router.get('/menu', (req, res) => {
     return res.status(401).send('Unauthorized');
   }
   const role = resolveUserRole(req.user);
-  const page = MENU_BY_ROLE.get(role) || 'emp_menu.ejs';
-  const menuPath = path.resolve(VIEWS_DIR, page);
-  if (!menuPath.startsWith(VIEWS_DIR + path.sep)) {
-    return res.status(400).send('Invalid menu path');
-  }
-  return res.sendFile(menuPath);
+  const page = (MENU_BY_ROLE.get(role) || 'emp_menu.ejs').replace(/\.ejs$/, '');
+  return res.render(page);
 });
 
 router.get('/api/push', ensureLoggedIn, (req, res) => {
@@ -720,8 +715,10 @@ router.get('/', (req, res) => {
   if (!req.user) {
     return res.render('home');
   }
+  const role = resolveUserRole(req.user);
+  const menuPartial = (MENU_BY_ROLE.get(role) || 'emp_menu.ejs').replace(/\.ejs$/, '');
   res.locals.filter = null;
-  return res.render('index', { user: req.user });
+  return res.render('index', { user: req.user, menuPartial });
 });
 
 module.exports = router;

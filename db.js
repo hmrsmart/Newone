@@ -60,7 +60,31 @@ const buildSslOption = (host, sslmode, existingSsl) => {
   };
 };
 
+const getCloudSqlConfig = () => {
+  const host = typeof process.env.SQL_HOST === 'string' ? process.env.SQL_HOST.trim() : '';
+  const database = typeof process.env.SQL_DB_NAME === 'string' ? process.env.SQL_DB_NAME.trim() : '';
+  const user = typeof process.env.SQL_USER === 'string' ? process.env.SQL_USER.trim() : '';
+  const password = typeof process.env.SQL_PASSWORD === 'string' ? process.env.SQL_PASSWORD : '';
+
+  if (!host || !database || !user || !password) {
+    return null;
+  }
+
+  return {
+    host,
+    database,
+    user,
+    password,
+    ssl: false,
+  };
+};
+
 const getPgConfig = () => {
+  const cloudSqlConfig = getCloudSqlConfig();
+  if (cloudSqlConfig) {
+    return cloudSqlConfig;
+  }
+
   const rawDatabaseUrl = typeof process.env.DATABASE_URL === 'string' ? process.env.DATABASE_URL.trim() : '';
 
   if (rawDatabaseUrl) {
@@ -268,11 +292,12 @@ const SCHEMA_STATEMENTS = [
   );`,
 ];
 
+const isCloudSql = Boolean(getCloudSqlConfig());
 const pgConfig = getPgConfig();
 const hasPostgresConfig = Boolean(pgConfig);
 
 let pool;
-let schemaReady = false;
+let schemaReady = isCloudSql;
 let schemaInitPromise = null;
 
 if (hasPostgresConfig) {
@@ -306,7 +331,7 @@ if (hasPostgresConfig) {
 }
 
 const runSchemaSetup = async () => {
-  if (!hasPostgresConfig) {
+  if (!hasPostgresConfig || isCloudSql) {
     schemaReady = true;
     return { ok: true, skipped: true };
   }
@@ -354,6 +379,7 @@ pool.ensureSchema = () => {
 };
 
 pool.isSchemaReady = () => schemaReady;
+pool.isCloudSql = isCloudSql;
 pool.hasPostgresConfig = hasPostgresConfig;
 pool.pgConfig = pgConfig;
 pool.configWarning = configWarning;

@@ -3,6 +3,7 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="csrf-token" content="<%= csrfToken %>">
 		<title>تسجيل الدخول - SmartUOITC</title>
 		<link rel="manifest" href="/manifest.json">
 		<link rel="stylesheet" href="/css/login.css">
@@ -20,7 +21,22 @@
 			</div>
 			<% } %>
 
-			<% if (googleAuthEnabled) { %>
+			<div id="auth-error" class="messages" role="alert" style="display: none;">
+				<p id="auth-error-text"></p>
+			</div>
+
+			<% if (hasFirebaseAuth) { %>
+			<button type="button" id="google-signin-btn" class="google-btn">
+				<svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+					<path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+					<path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+					<path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+					<path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+				</svg>
+				<span id="google-signin-label">تسجيل الدخول باستخدام Google</span>
+			</button>
+			<script id="firebase-web-config" type="application/json"><%- JSON.stringify(firebaseWebConfig).replace(/</g, '\\u003c') %></script>
+			<% } else if (hasGoogleOAuth) { %>
 			<a class="google-btn" href="/auth/google" target="_top">
 				<svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
 					<path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
@@ -43,10 +59,6 @@
 				</svg>
 				<span>تسجيل الدخول باستخدام Google</span>
 			</span>
-			<p class="config-help">
-				أضف <code>GOOGLE_CLIENT_ID</code> و <code>GOOGLE_CLIENT_SECRET</code> في إعدادات البيئة<br>
-				مع مسار إعادة التوجيه: <code>/oauth2/redirect/google</code>
-			</p>
 			<% } %>
 
 			<% if (allowedDomains && allowedDomains.length > 0) { %>
@@ -56,6 +68,81 @@
 		<footer class="login-footer">
 			SmartUOITC © 2023
 		</footer>
+
+		<% if (hasFirebaseAuth) { %>
+		<script type="module">
+			import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+			import { getAuth, GoogleAuthProvider, signInWithPopup } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+
+			const configEl = document.getElementById('firebase-web-config');
+			const signInBtn = document.getElementById('google-signin-btn');
+			const signInLabel = document.getElementById('google-signin-label');
+			const errorBox = document.getElementById('auth-error');
+			const errorText = document.getElementById('auth-error-text');
+			const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+			const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
+
+			const showError = (msg) => {
+				if (!errorBox || !errorText) return;
+				errorText.textContent = msg;
+				errorBox.style.display = 'block';
+			};
+
+			const clearError = () => {
+				if (errorBox) errorBox.style.display = 'none';
+			};
+
+			if (configEl && signInBtn) {
+				const firebaseConfig = JSON.parse(configEl.textContent);
+				const firebaseApp = initializeApp(firebaseConfig);
+				const auth = getAuth(firebaseApp);
+				const provider = new GoogleAuthProvider();
+				provider.setCustomParameters({ prompt: 'select_account' });
+
+				signInBtn.addEventListener('click', async () => {
+					clearError();
+					signInBtn.disabled = true;
+					signInBtn.classList.add('disabled');
+					if (signInLabel) signInLabel.textContent = 'جاري التحقق من الحساب...';
+
+					try {
+						const credential = await signInWithPopup(auth, provider);
+						const idToken = await credential.user.getIdToken();
+
+						const response = await fetch('/auth/firebase', {
+							method: 'POST',
+							headers: {
+								'Content-Type': 'application/json',
+								'CSRF-Token': csrfToken,
+							},
+							credentials: 'same-origin',
+							body: JSON.stringify({ idToken, _csrf: csrfToken }),
+						});
+
+						const payload = await response.json().catch(() => ({}));
+						if (!response.ok) {
+							throw new Error(payload.error || 'تعذر إتمام تسجيل الدخول.');
+						}
+
+						window.location.assign(payload.redirect || '/');
+					} catch (err) {
+						const code = err && err.code ? String(err.code) : '';
+						if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+							showError('تم إلغاء نافذة تسجيل الدخول قبل إكمال العملية.');
+						} else if (code === 'auth/popup-blocked') {
+							showError('قام المتصفح بحظر نافذة تسجيل الدخول المنبثقة. يرجى السماح بالنوافذ المنبثقة والمحاولة مرة أخرى.');
+						} else {
+							showError((err && err.message) || 'حدث خطأ أثناء تسجيل الدخول عبر Google.');
+						}
+						signInBtn.disabled = false;
+						signInBtn.classList.remove('disabled');
+						if (signInLabel) signInLabel.textContent = 'تسجيل الدخول باستخدام Google';
+					}
+				});
+			}
+		</script>
+		<% } %>
+
 		<script>
 			if ('serviceWorker' in navigator) {
 				window.addEventListener('load', function () {

@@ -41,6 +41,10 @@ jQuery.cachedScript = function(url, options) {
   }));
 };
 
-$.get('/menu', function(contsy) {
-  $('#myasid').append(contsy);
-});
+if ($('#myasid').children().length === 0) {
+  $.get('/menu', function(contsy) {
+    $('#myasid').html(contsy);
+  }).fail(function(xhr) {
+    console.warn('Failed to load side menu:', xhr && xhr.status);
+  });
+}

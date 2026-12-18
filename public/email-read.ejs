@@ -1,0 +1,148 @@
+						<div class="row">
+							<div class="col-md-12 col-lg-12 col-xl-12">
+								<div class="card">
+									<div class="card-header border-bottom-0 d-flex justify-content-between align-items-center flex-wrap">
+										<h4 class="card-title mb-0">الكتاب</h4>
+										<div class="btn-list">
+											<button type="button" id="read-dijlah-analyze" class="btn btn-sm btn-primary">
+												<i class="fe fe-cpu ml-1"></i> تحليل الكتاب بدجلة
+											</button>
+											<button type="button" id="read-dijlah-reply" class="btn btn-sm btn-success">
+												<i class="fe fe-edit-3 ml-1"></i> صياغة رد رسمي بدجلة
+											</button>
+										</div>
+									</div>
+									<div class="card-body">
+										<div class="email-media">
+											<div class="mt-0 d-sm-flex">
+												<img id="from-picture" class="ml-2 rounded-circle avatar avatar-lg" src="" alt="avatar">
+												<div class="media-body pt-0">
+													<div class="float-left d-none d-md-flex fs-15">
+														<small id="maildate" class="mr-3 mt-1 text-muted"></small>
+														<a class="mr-3" data-toggle="tooltip" title="" data-original-title="Rated"><i class="ri-star-s-line"></i></a>
+														<a class="mr-3" data-toggle="tooltip" title="" data-original-title="Reply"><i class="fa fa-reply"></i></a>
+														<div class="mr-3">
+															<a href="javascript:renderPage('#')" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false"><i class="ri-more-fill"></i></a>
+															<div class="dropdown-menu dropdown-menu-left">
+																<a class="dropdown-item" href="javascript:renderPage('#')"><i class="fe fe-share ml-2"></i> اجابة</a>
+																<a class="dropdown-item" href="javascript:renderPage('#')"><i class="fe fe-alert-circle ml-2"></i>اهمال</a>
+																<a class="dropdown-item" href="javascript:renderPage('#')"><i class="fe fe-trash ml-2"></i>حذف</a>
+																<a class="dropdown-item" href="javascript:renderPage('#')"><i class="fe fe-printer ml-2"></i>طباعة</a>
+															</div>
+														</div>
+													</div>
+													<div id="fromname" class="media-title text-dark font-weight-semibold mt-1"><span id="fromemail" class="text-muted font-weight-semibold"></span></div>
+													<small id="copyto" class="mb-0"></small>
+												</div>
+											</div>
+										</div>
+										<div id="email-dijlah-result" class="mt-3" style="display:none;"></div>
+										<div id="mailbody" class="eamil-body mt-5">
+                                        <div id="mailfile" style="width:100%;height:1000px;"></div>
+											<div id="attachment" class="email-attch">
+												<p class="font-weight-semibold">المرفقات</a></p>
+											</div>
+											<div id="attachmentsdiv" class="row attachments-doc"></div>
+										</div>
+									</div>
+									<div class="card-footer">
+										<a class="btn btn-primary mt-1 mb-1" href="javascript:renderPage('#')"><i class="fa fa-reply"></i> اجابة</a>
+										<a class="btn btn-secondary mt-1 mb-1" href="javascript:renderPage('#')"><i class="fa fa-share"></i> اعادة توجيه</a>
+									</div>
+								</div>
+							</div>
+						</div>
+<script>
+ // $.cachedScript( "https://cdn.jsdelivr.net/gh/hmrsmart/dayone@main/public/assets/plugins/rating/js/jquery.barrating.js", "https://cdn.jsdelivr.net/gh/hmrsmart/dayone@main/public/assets/plugins/rating/js/custom-ratings.js", "https://cdn.jsdelivr.net/gh/hmrsmart/dayone@main/public/assets/plugins/date-picker/jquery-ui.js").done(function( script, textStatus ) {
+var url = new URL(window.location.href);
+var id = url.searchParams.get("id");
+//console.log(url);
+
+$.ajax({
+                                              //async: true,
+                                              url: 'api/get-data',
+                                              type: 'POST',        
+                                              data: { "tbl" : 5, id : id, _csrf : csrfp },
+                                              
+                                              success: function(arr) {
+                                                if (!Array.isArray(arr) || arr.length === 0) {
+                                                  $("#mailfile").text("لم يتم العثور على الكتاب المطلوب.");
+                                                  return;
+                                                }
+                                                var row = arr[0];
+                                                window.__currentReadMail = row;
+                                                var esc = function(v) {
+                                                  return $('<div>').text(v == null ? '' : String(v)).html();
+                                                };
+                                                var safeRelPath = function(v) {
+                                                  var s = String(v == null ? '' : v).trim().replace(/^\/+/, '');
+                                                  if (!s || s.indexOf('..') !== -1 || /^[a-z]+:/i.test(s)) return '';
+                                                  return '/' + s;
+                                                };
+
+                                                var pic = safeRelPath(row.photo);
+                                                if (pic) $("#from-picture").attr("src", pic);
+                                                $("#maildate").text(row.date || '');
+                                                $("#fromname").text(row.from_name || '');
+
+                                                var docPath = safeRelPath(row.file_name);
+                                                $("#mailfile").empty();
+                                                if (docPath) {
+                                                  var safeDocUrl = encodeURI(docPath);
+                                                  var $docViewer = $('<iframe>', { src: safeDocUrl, height: '100%', width: '100%' });
+                                                  if (window.chrome || typeof window.mozInnerScreenX !== 'undefined') {
+                                                    var $obj = $('<object>', { width: '100%', height: '100%', data: safeDocUrl, type: 'application/pdf' });
+                                                    var $embed = $('<embed>', { src: safeDocUrl, type: 'application/pdf' });
+                                                    var $fallback = $('<p>هذا المتصفح لا يدعم عرض ملفات ال pdf: </p>')
+                                                      .append($('<a>', { href: safeDocUrl, text: 'تحميل الملف' }));
+                                                    $obj.append($embed).append($fallback);
+                                                    $docViewer = $obj;
+                                                  }
+                                                  $docViewer.appendTo($("#mailfile"));
+                                                }
+
+                                                $("#attachmentsdiv").empty();
+                                                if (typeof row.attachments === 'string' && row.attachments.trim()) {
+                                                  var attachments = row.attachments.split('|').filter(Boolean);
+                                                  attachments.forEach(function(item) {
+                                                    var safeItem = esc(item);
+                                                    var element = `<div class="col-xl-4">
+                                                      <div class="list-group-item align-items-center">
+                                                        <div class="d-xl-flex">
+                                                          <img src="https://cdn.jsdelivr.net/gh/hmrsmart/dayone@main/public/assets/images/files/attachments/2.png" alt="img" class="avatar bg-transparent avatar-xl ml-2">
+                                                          <span class="font-weight-semibold fs-14 mt-5">${safeItem}</span>
+                                                        </div>
+                                                      </div>
+                                                    </div>`;
+                                                    $("#attachmentsdiv").append(element);
+                                                  });
+                                                }
+                                              },
+error: function(err){
+console.log(err);
+}
+ });
+
+$('#read-dijlah-analyze').on('click', function() {
+  if (!window.DijlahAI) return;
+  var mail = window.__currentReadMail || { id: id };
+  window.DijlahAI.analyzeMailDocument({
+    mailId: mail.id || id,
+    task: 'analyze_document',
+    targetEl: '#email-dijlah-result',
+    title: 'تحليل دجلة للكتاب الرسمي'
+  });
+});
+
+$('#read-dijlah-reply').on('click', function() {
+  if (!window.DijlahAI) return;
+  var mail = window.__currentReadMail || { id: id };
+  window.DijlahAI.analyzeMailDocument({
+    mailId: mail.id || id,
+    task: 'draft_reply',
+    prompt: 'اكتب مسودة رد رسمي عراقي متكامل على هذا الكتاب مع الإشارة لمرجعه وتاريخه.',
+    targetEl: '#email-dijlah-result',
+    title: 'مسودة الرد الرسمي المقترحة من دجلة'
+  });
+});
+</script>

@@ -1,0 +1,108 @@
+<div class="page-header d-xl-flex d-block">
+							<div class="page-leftheader">
+								<h4 class="page-title">الاقسام</h4>
+							</div>
+							
+						</div>
+
+						<div class="row">
+							<div class="col-xl-12 col-md-12 col-lg-12">
+								<div class="card">
+									<div class="card-header border-0 d-flex justify-content-between align-items-center">
+										<h4 class="card-title mb-0">اقسام الجامعة</h4>
+										<button type="button" id="dept-dijlah-btn" class="btn btn-sm btn-primary">
+											<i class="fe fe-cpu ml-1"></i> تحليل هيكل الأقسام بدجلة
+										</button>
+									</div>
+									<div class="card-body">
+										<div id="dept-dijlah-result" class="mb-3" style="display:none;"></div>
+										 <div id="Grid" dir="rtl"></div><div class="table-responsive">
+											<table
+            class="table table-vcenter text-nowrap table-bordered border-bottom"
+            id="hr-table"
+          ></table>
+                                    </div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+<script>
+var gqlStr = function (v) { return JSON.stringify(v == null ? '' : String(v)); };
+var gqlInt = function (v) { var n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
+
+var data = new ej.data.DataManager({
+    url: 'api/graphql',
+    headers: [{ 'X-CSRF-Token': csrfp }],
+    adaptor: new ej.data.GraphQLAdaptor({
+        response: {
+            result: 'departments.nodes',
+            count: 'departments.totalCount'
+        },
+        query: `query {
+  departments {
+
+      nodes {
+       id
+        department
+        departmentId
+        manager
+        comanager
+      }
+
+    totalCount
+  }
+}`,
+    getMutation: function (action) {
+            if (action === 'insert') {
+                var vals1 = grid.editModule.editModule.args.data;
+                return `mutation {
+  createDepartment(
+    input: { department: { manager: ${gqlStr(vals1.manager)}, comanager: ${gqlStr(vals1.comanager)}, departmentId: ${gqlStr(vals1.departmentId)}, department: ${gqlStr(vals1.department)} } }
+  ) {
+    clientMutationId
+  }
+}`;
+            }
+            if (action === 'update') {
+                var vals2 = grid.editModule.editModule.args.data;
+                return `mutation {
+  updateDepartment(
+    input: { patch: { manager: ${gqlStr(vals2.manager)}, comanager: ${gqlStr(vals2.comanager)}, departmentId: ${gqlStr(vals2.departmentId)}, department: ${gqlStr(vals2.department)} }, id: ${gqlInt(vals2.id)} }
+  ) {
+    clientMutationId
+  }
+}`;
+            }
+            return '';
+        }
+    })
+})
+
+//console.log(data)
+var grid = new ej.grids.Grid({
+    dataSource: data,
+editSettings: { allowEditing: true, allowAdding: true, allowDeleting: false, mode: 'Normal', newRowPosition:'Top' },
+toolbar: ['Add', 'Edit', 'Update', 'Cancel', 'Search'],
+    columns: [ 
+                { field: 'id', width: 40,  headerText: 'ت', isPrimaryKey: true, textAlign: 'center', type: 'number' },
+                { field: 'departmentId', headerText: 'رمز القسم', textAlign: 'Right', type: 'number' },
+                { field: 'department', headerText: 'اسم القسم', textAlign: 'Right', type: 'string' },
+                { field: 'manager', headerText: 'المدير', textAlign: 'Right', type: 'string' },
+                { field: 'comanager', headerText: 'معاون المدير', textAlign: 'Right', type: 'string' }
+    ]
+});
+
+grid.appendTo('#Grid');
+
+$('#dept-dijlah-btn').on('click', function() {
+  if (!window.DijlahAI) return;
+  var records = (grid && Array.isArray(grid.currentViewData)) ? grid.currentViewData : [];
+  window.DijlahAI.askTask({
+    task: 'hr_department_insights',
+    data: { departmentCount: records.length, departments: records.slice(0, 30) },
+    targetEl: '#dept-dijlah-result',
+    title: 'تحليل دجلة لهيكل الأقسام الإدارية'
+  });
+});
+</script>

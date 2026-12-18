@@ -1,0 +1,70 @@
+<div class="list-group-item align-items-center border-0" id="note-container"></div>
+<script>
+(function() {
+  var url = new URL(window.location.href);
+  var id = url.searchParams.get("id");
+  var safeCssUrl = function(raw) {
+    if (typeof raw !== 'string') return '';
+    var trimmed = raw.trim();
+    if (!/^(https?:\/\/|\/(?!\/))/i.test(trimmed)) return '';
+    return trimmed.replace(/[()"'\\\r\n]/g, function(ch) {
+      return '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0');
+    });
+  };
+
+  $.ajax({
+    url: 'api/get-data',
+    type: 'POST',
+    data: { "tbl": 8, "id": id, _csrf: csrfp },
+    success: function(arr) {
+      var parsed = arr;
+      if (typeof arr === 'string') {
+        try {
+          parsed = JSON.parse(arr);
+        } catch (err) {
+          parsed = null;
+        }
+      }
+      var mydata = parsed && parsed.data && typeof parsed.data === 'object' ? parsed.data : null;
+      var $container = $('#note-container').empty();
+      if (!mydata) {
+        $container.append($('<div class="text-muted p-3">').text('لا توجد بيانات للعرض.'));
+        return;
+      }
+
+      var $wrap = $('<div class="d-flex">');
+      var $avatar = $('<span class="avatar avatar-lg brround ml-3">');
+      var iconUrl = safeCssUrl(mydata.icon);
+      if (iconUrl) {
+        $avatar.css('background-image', 'url("' + iconUrl + '")');
+      }
+
+      var $bodyWrap = $('<div class="mt-1">');
+      var $link = $('<a class="action-btns1" style="cursor:pointer;">').text((mydata.name || '') + ' ');
+      $link.append($('<span class="text-muted font-weight-normal">').text(mydata.title || ''));
+      if (typeof mydata.url === 'string' && mydata.url && typeof testchange === 'function') {
+        $link.on('click', function() { testchange(mydata.url); });
+      }
+
+      var $msg = $('<span class="text-muted font-weight-normal d-block">').text(mydata.body || '');
+      var timeText = '';
+      if (mydata.time) {
+        var dt = new Date(mydata.time);
+        if (!isNaN(dt.getTime())) {
+          timeText = typeof moment === 'function' ? moment(dt).format('D/MM/YYYY@hh:mm') : dt.toLocaleString('ar-IQ');
+        }
+      }
+      var $time = $('<span class="text-muted fs-13 mr-auto d-block">');
+      $time.append($('<i class="mdi mdi-clock text-muted ml-1">'));
+      $time.append(document.createTextNode(timeText));
+
+      $bodyWrap.append($link, $msg, $time);
+      $wrap.append($avatar, $bodyWrap);
+      $container.append($wrap);
+    },
+    error: function() {
+      $('#note-container').empty().append($('<div class="text-danger p-3">').text('تعذر تحميل الإشعار.'));
+    }
+  });
+})();
+</script>

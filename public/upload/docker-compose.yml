@@ -1,0 +1,9 @@
+  version: '3.4'
+
+  services:
+    word-processor-server:
+     image: syncfusion/word-processor-server:latest
+     environment:
+       - SYNCFUSION_LICENSE_KEY=${SYNCFUSION_LICENSE_KEY}
+     ports:
+     - "6002:80"

@@ -1,0 +1,283 @@
+<div class="page-header d-xl-flex d-block">
+	<div class="page-leftheader">
+		<h4 class="page-title">
+			<i class="fe fe-cpu text-primary ml-2"></i>
+			منصة دجلة للذكاء الاصطناعي (Dijlah AI)
+		</h4>
+		<span class="text-muted fs-13">مصمم ومدرب في مركز المدن الذكية — جامعة تكنولوجيا المعلومات والاتصالات (UoITC)</span>
+	</div>
+	<div class="page-leftheader mr-md-auto">
+		<div class="btn-list">
+			<button type="button" id="hub-sync-providers" class="btn btn-outline-primary btn-sm">
+				<i class="fe fe-refresh-cw ml-1"></i> تحديث حالة المزودين والنماذج المحلية
+			</button>
+		</div>
+	</div>
+</div>
+
+<div class="row">
+	<div class="col-xl-4 col-lg-5 col-md-12">
+		<div class="card">
+			<div class="card-header border-bottom">
+				<h4 class="card-title">إعدادات المزود والنموذج</h4>
+			</div>
+			<div class="card-body">
+				<div class="form-group">
+					<label class="form-label">مزود الذكاء الاصطناعي</label>
+					<select id="hub-provider" class="form-control"></select>
+				</div>
+				<div class="form-group">
+					<label class="form-label">النموذج النشط</label>
+					<select id="hub-model" class="form-control"></select>
+				</div>
+				<div id="hub-local-box" class="form-group" style="display:none;">
+					<label class="form-label">عنوان الخادم المحلي (Ollama / LM Studio)</label>
+					<input type="text" id="hub-local-url" class="form-control mb-2" placeholder="http://127.0.0.1:11434">
+					<label class="form-label">اسم النموذج المحلي (اختياري/يدوي)</label>
+					<input type="text" id="hub-local-custom-model" class="form-control" placeholder="llama3.2 أو qwen2.5:7b أو aya-expanse:8b">
+				</div>
+				<div id="hub-provider-badge" class="alert alert-info mb-0 fs-13"></div>
+			</div>
+		</div>
+
+		<div class="card">
+			<div class="card-header border-bottom">
+				<h4 class="card-title">نبذة عن دجلة (System Identity)</h4>
+			</div>
+			<div class="card-body fs-13 text-muted">
+				<p class="mb-2"><strong>الاسم:</strong> دجلة (Dijlah)</p>
+				<p class="mb-2"><strong>الجهة المطورة:</strong> مركز المدن الذكية — جامعة تكنولوجيا المعلومات والاتصالات (UoITC)</p>
+				<p class="mb-0"><strong>مجالات التدريب:</strong> أرشيف الوثائق العراقية، المحتوى الصوتي، والقوانين والتشريعات العراقية.</p>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-xl-8 col-lg-7 col-md-12">
+		<div class="card">
+			<div class="card-header border-bottom-0">
+				<ul class="nav nav-tabs card-header-tabs" role="tablist">
+					<li class="nav-item">
+						<a class="nav-link active" data-toggle="tab" href="#hub-tab-legal">القوانين والتشريعات العراقية</a>
+					</li>
+					<li class="nav-item">
+						<a class="nav-link" data-toggle="tab" href="#hub-tab-docs">أرشيف الوثائق والملفات</a>
+					</li>
+					<li class="nav-item">
+						<a class="nav-link" data-toggle="tab" href="#hub-tab-audio">تحليل وتفريغ الصوتيات</a>
+					</li>
+					<li class="nav-item">
+						<a class="nav-link" data-toggle="tab" href="#hub-tab-letter">صياغة الكتب الرسمية</a>
+					</li>
+				</ul>
+			</div>
+			<div class="card-body">
+				<div class="tab-content">
+					<div class="tab-pane active" id="hub-tab-legal">
+						<div class="form-group">
+							<label class="form-label">استشارة في القوانين والتشريعات والأرشيف العراقي</label>
+							<textarea id="hub-legal-input" class="form-control" rows="4" placeholder="مثال: ما ضوابط الترفيع والعلاوة السنوية وإجازة الأمومة وفق التشريعات العراقية المعمول بها في الجامعات؟"></textarea>
+						</div>
+						<button type="button" id="hub-legal-submit" class="btn btn-primary">
+							<i class="fe fe-search ml-1"></i> اسأل دجلة
+						</button>
+						<div id="hub-legal-result" class="mt-3"></div>
+					</div>
+
+					<div class="tab-pane" id="hub-tab-docs">
+						<div class="form-group">
+							<label class="form-label">رفع وثيقة رسمية أو ملف PDF / صورة / نص للتحليل</label>
+							<input type="file" id="hub-doc-file" class="form-control-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.md">
+						</div>
+						<div class="form-group">
+							<label class="form-label">تعليمات التحليل</label>
+							<textarea id="hub-doc-prompt" class="form-control" rows="3" placeholder="لخّص الوثيقة، استخرج الرقم والتاريخ والجهة المصدرة، وحدد الالتزامات القانونية والإدارية."></textarea>
+						</div>
+						<button type="button" id="hub-doc-submit" class="btn btn-success">
+							<i class="fe fe-file-text ml-1"></i> تحليل الوثيقة بدجلة
+						</button>
+						<div id="hub-doc-result" class="mt-3"></div>
+					</div>
+
+					<div class="tab-pane" id="hub-tab-audio">
+						<div class="form-group">
+							<label class="form-label">رفع تسجيل صوتي (محاضرة، اجتماع، أو أرشيف صوتي: MP3 / WAV / OGG / WEBM / M4A)</label>
+							<input type="file" id="hub-audio-file" class="form-control-file" accept=".mp3,.wav,.ogg,.webm,.m4a,.aac,.flac">
+						</div>
+						<div class="form-group">
+							<label class="form-label">المطلوب من التسجيل الصوتي</label>
+							<textarea id="hub-audio-prompt" class="form-control" rows="3" placeholder="فرّغ التسجيل الصوتي بدقة ولخّص أهم المحاور والتوصيات والقرارات."></textarea>
+						</div>
+						<button type="button" id="hub-audio-submit" class="btn btn-info">
+							<i class="fe fe-mic ml-1"></i> تفريغ وتحليل الصوت
+						</button>
+						<div id="hub-audio-result" class="mt-3"></div>
+					</div>
+
+					<div class="tab-pane" id="hub-tab-letter">
+						<div class="form-group">
+							<label class="form-label">الجهة المخاطبة والهدف من الكتاب الرسمي</label>
+							<textarea id="hub-letter-prompt" class="form-control" rows="4" placeholder="مثال: كتاب موجه إلى وزارة التعليم العالي / دائرة البحث والتطوير بخصوص اعتماد مختبر مركز المدن الذكية ومشاركة التدريسيين."></textarea>
+						</div>
+						<button type="button" id="hub-letter-submit" class="btn btn-primary">
+							<i class="fe fe-edit-3 ml-1"></i> توليد كتاب رسمي
+						</button>
+						<div id="hub-letter-result" class="mt-3"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script>
+(function() {
+  function syncHubUI(meta, prefs) {
+    if (!meta || !Array.isArray(meta.providers)) return;
+    var $prov = $('#hub-provider').empty();
+    meta.providers.forEach(function(p) {
+      $prov.append($('<option>', { value: p.id, text: p.label }));
+    });
+    $prov.val(prefs.provider);
+
+    var cur = meta.providers.find(function(p) { return p.id === prefs.provider; }) || meta.providers[0];
+    var $model = $('#hub-model').empty();
+    if (cur && Array.isArray(cur.models)) {
+      cur.models.forEach(function(m) {
+        $model.append($('<option>', { value: m.id, text: m.label }));
+      });
+    }
+    if (prefs.model && $model.find('option[value="' + CSS.escape(prefs.model) + '"]').length) {
+      $model.val(prefs.model);
+    }
+
+    if (prefs.provider === 'local') {
+      $('#hub-local-box').show();
+      $('#hub-local-url').val(prefs.localEndpoint || meta.defaultLocalEndpoint || 'http://127.0.0.1:11434');
+      $('#hub-local-custom-model').val(prefs.model || '');
+    } else {
+      $('#hub-local-box').hide();
+    }
+
+    $('#hub-provider-badge').text(cur ? cur.statusText : '');
+  }
+
+  $(document).off('dijlah:providersUpdated.hub').on('dijlah:providersUpdated.hub', function(_e, meta, prefs) {
+    syncHubUI(meta, prefs);
+  });
+
+  if (window.DijlahAI) {
+    var existingMeta = window.DijlahAI.getProvidersMeta();
+    if (existingMeta) {
+      syncHubUI(existingMeta, window.DijlahAI.getPrefs());
+    } else {
+      window.DijlahAI.refreshProviders(true);
+    }
+  }
+
+  $('#hub-provider').on('change', function() {
+    window.DijlahAI.setPrefs({ provider: $(this).val(), model: '' });
+  });
+
+  $('#hub-model').on('change', function() {
+    window.DijlahAI.setPrefs({ model: $(this).val() });
+  });
+
+  $('#hub-local-url').on('change', function() {
+    window.DijlahAI.setPrefs({ localEndpoint: $(this).val().trim() });
+  });
+
+  $('#hub-local-custom-model').on('change', function() {
+    var val = $(this).val().trim();
+    if (val) window.DijlahAI.setPrefs({ model: val });
+  });
+
+  $('#hub-sync-providers').on('click', function() {
+    window.DijlahAI.refreshProviders(true);
+  });
+
+  $('#hub-legal-submit').on('click', function() {
+    var q = $('#hub-legal-input').val().trim();
+    if (!q) return;
+    window.DijlahAI.askTask({
+      task: 'legal_archive_query',
+      prompt: q,
+      targetEl: '#hub-legal-result',
+      title: 'استشارة دجلة في القوانين والأرشيف العراقي'
+    });
+  });
+
+  $('#hub-letter-submit').on('click', function() {
+    var q = $('#hub-letter-prompt').val().trim();
+    if (!q) return;
+    window.DijlahAI.askTask({
+      task: 'draft_official_book',
+      prompt: q,
+      targetEl: '#hub-letter-result',
+      title: 'مسودة الكتاب الرسمي من دجلة'
+    });
+  });
+
+  function uploadAndAnalyze(fileInputId, promptText, taskName, resultSelector, titleText) {
+    var fileEl = document.getElementById(fileInputId);
+    var file = fileEl && fileEl.files && fileEl.files[0];
+    var $res = $(resultSelector);
+    if (!file) {
+      $res.html('<div class="alert alert-warning">يرجى اختيار ملف أولاً.</div>');
+      return;
+    }
+
+    var prefs = window.DijlahAI.getPrefs();
+    var fd = new FormData();
+    fd.append('file', file);
+    fd.append('task', taskName);
+    fd.append('prompt', promptText);
+    fd.append('provider', prefs.provider);
+    fd.append('model', prefs.model || '');
+    fd.append('localEndpoint', prefs.localEndpoint || '');
+
+    $res.html('<div class="dijlah-inline-box"><i class="fe fe-loader fa-spin ml-1"></i> دجلة يعالج الملف...</div>');
+
+    $.ajax({
+      url: '/api/ai/analyze-file',
+      type: 'POST',
+      data: fd,
+      processData: false,
+      contentType: false,
+      headers: { 'X-CSRF-Token': csrfp }
+    }).done(function(res) {
+      var $card = $('<div class="dijlah-inline-box"></div>');
+      $card.append($('<strong class="d-block text-primary mb-2 pb-1 border-bottom"></strong>').text(titleText + ' (' + res.provider + ' / ' + res.model + ')'));
+      var textOut = res.transcript
+        ? '**التفريغ النصي للصوت:**\n' + res.transcript + '\n\n**التحليل والملخص:**\n' + (res.text || '')
+        : (res.text || '');
+      var $body = $('<div></div>');
+      window.DijlahAI.renderSafeText($body, textOut);
+      $card.append($body);
+      $res.empty().append($card);
+    }).fail(function(xhr) {
+      var msg = (xhr.responseJSON && xhr.responseJSON.error) || 'تعذر تحليل الملف.';
+      $res.html('<div class="alert alert-warning"></div>').find('.alert').text(msg);
+    });
+  }
+
+  $('#hub-doc-submit').on('click', function() {
+    uploadAndAnalyze(
+      'hub-doc-file',
+      $('#hub-doc-prompt').val().trim() || 'لخّص الوثيقة الرسمية واستخرج المرجعيات القانونية والإجراءات المطلوبة.',
+      'analyze_document',
+      '#hub-doc-result',
+      'تحليل دجلة للوثيقة'
+    );
+  });
+
+  $('#hub-audio-submit').on('click', function() {
+    uploadAndAnalyze(
+      'hub-audio-file',
+      $('#hub-audio-prompt').val().trim() || 'فرّغ التسجيل الصوتي بدقة واستخرج الخلاصة والقرارات.',
+      'transcribe_analyze_audio',
+      '#hub-audio-result',
+      'تفريغ وتحليل دجلة للمحتوى الصوتي'
+    );
+  });
+})();
+</script>

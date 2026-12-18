@@ -1,0 +1,15 @@
+<input id="fileupload" type="file" name="file" />
+<button id="upload-button" onclick="uploadFile()">Upload</button>
+<script>
+async function uploadFile() {
+  var input = document.getElementById("fileupload");
+  if (!input || !input.files || !input.files[0]) return;
+  let formData = new FormData();
+  formData.append("file", input.files[0]);
+  await fetch('api/upload', {
+    method: "POST",
+    headers: { 'X-CSRF-Token': csrfp },
+    body: formData
+  });
+}
+</script>

@@ -526,43 +526,36 @@ $.ajax({
                        
                        success: function(arr) {
                        
-                       modata = (arr)
-                       let types = [];
-            types[1] = 'نصف يوم';
-            types[2] = 'اعتيادية';
-            types[3] = 'مرضية';
-            types[4] = 'امومة';
-            types[5] = 'عطلة صيفية';
-            types[6] = 'دون راتب';
-            types[7] = 'اخرى';
-            typ = types[modata[0].leavetype];
-                       
- butons = `<a class="btn btn-primary" data-bs-dismiss="modal">اغلاق</a>
-                        <button onclick="ldis(`+modata[0].id+`,`+1+`,`+modata[0].days+`)" type="button" class="btn btn-success" data-bs-dismiss="modal">موافق</button>
-      <button onclick="ldis(`+modata[0].id+`,`+2+`)" type="button" class="btn btn-danger" data-bs-dismiss="modal">غيرموافق</button>`
-                       $('#xltype').html(typ) 
-                       $('#xstarting_at').html(moment(new Date(modata[0].starting_at)).format('D/MM/YYYY'))
-                       
-                       $('#xfooter').html(butons);
-                       $('#xdays').html(modata[0].days)
-                       $('#xreason').html(modata[0].reason)
-                       $('#xdateadd').html(moment(new Date(modata[0].time_added)).format('D/MM/YYYY'))
-                       $.ajax({
-                       url: '/api/up-data',
-                       type: 'POST',
-                       dataType : "JSON",        
-                       data: { 'tbl' : '6', 'id' : id, _csrf : csrfp },
-                       
-                       success: function(arr) {
-                       }, error: function(err) {
-                       }
-                       })
-$('#leaveapplictionmodal').modal('toggle');
-                      
+                        var modata = Array.isArray(arr) ? arr[0] : null;
+                        if (!modata) return;
+                        var types = ['', 'نصف يوم', 'اعتيادية', 'مرضية', 'امومة', 'عطلة صيفية', 'دون راتب', 'اخرى'];
+                        var typ = types[modata.leavetype] || 'اخرى';
+                        $('#xltype').text(typ);
+                        $('#xstarting_at').text(modata.starting_at ? moment(new Date(modata.starting_at)).format('D/MM/YYYY') : '');
+                        $('#xdays').text(modata.days != null ? String(modata.days) : '');
+                        $('#xreason').text(modata.reason != null ? String(modata.reason) : '');
+                        $('#xdateadd').text(modata.time_added ? moment(new Date(modata.time_added)).format('D/MM/YYYY') : '');
+
+                        var $footer = $('#xfooter').empty();
+                        $('<a class="btn btn-primary" data-bs-dismiss="modal">اغلاق</a>').appendTo($footer);
+                        $('<button type="button" class="btn btn-success" data-bs-dismiss="modal">موافق</button>')
+                          .on('click', function() { ldis(modata.id, 1, modata.days); })
+                          .appendTo($footer);
+                        $('<button type="button" class="btn btn-danger" data-bs-dismiss="modal">غيرموافق</button>')
+                          .on('click', function() { ldis(modata.id, 2, modata.days); })
+                          .appendTo($footer);
+
+                        $.ajax({
+                        url: '/api/up-data',
+                        type: 'POST',
+                        dataType : "JSON",
+                        data: { 'tbl' : '6', 'id' : id, _csrf : csrfp },
+                        success: function() {},
+                        error: function() {}
+                        });
+                        $('#leaveapplictionmodal').modal('toggle');
                        },
-                       error: function(err) {
-                       //console.log(err);
-                       }
+                       error: function() {}
 });
 
 }
@@ -570,121 +563,110 @@ function ldis(lvid,dis,days){
 $.ajax({
                        url: '/api/up-data',
                        type: 'POST',
-                       dataType : "JSON",        
+                       dataType : "JSON",
                        data: { 'tbl' : '5', 'id' : lvid, 'dis' : dis, 'days' : days, _csrf : csrfp },
-                       
                        success: function(arr) {
-console.log(arr);
+                         console.log(arr);
                        },
-                       error: function(err) {
-                       //console.log(err);
-                       }
+                       error: function() {}
 });
 }
 
-//
-//    const messaging = firebase.messaging();
-//     messaging
-//     .requestPermission()
-//     .then(function () {
-//        // console.log("Notification Permission");
-//       //$("#headerid").text("Notification Permission");
-//         return messaging.getToken();
-//     })
-//     .then(function (token) {
-//         console.log("Token : "+token);
-
-function notify(id,mydata){
-      
-//console.log(id);
-        note1 = `<li class="item">
-        <div onclick="testchange('`+id+`','`+mydata.url+`');$(this).remove();" id='`+id+`' class="list-group-item  align-items-center border-0">
-<div class="d-flex">
-							<span class="avatar avatar-lg brround ml-3" style="background-image: url(`+mydata.icon+`)"></span>
-							<div class="mt-1">
-								<a class="action-btns1">`+mydata.name+` <span id="mbody" class="text-muted font-weight-normal">`+mydata.title+`</span></a>
-								<span class="clearfix"></span>
-                                <span id="mbody" class="text-muted font-weight-normal">`+mydata.body+`</span></a>
-								<span class="clearfix"></span>
-								<span class="text-muted fs-13 mr-auto"><i class="mdi mdi-clock text-muted ml-1"></i>`+moment(new Date(mydata.time)).format('D/MM/YYYY@hh:mm')+`</span>
-							</div>
-							<div class="mr-auto">
-								<a href="javascript:renderPage('')" class="mr-0 option-dots" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">
-									<span class="feather feather-more-horizontal"></span>
-								</a>
-								<ul class="dropdown-menu dropdown-menu-left" role="menu">
-									<li><a href="javascript:renderPage('#')"><i class="feather feather-eye ml-2"></i>View</a></li>
-									<li><a href="javascript:renderPage('#')"><i class="feather feather-plus-circle ml-2"></i>Add</a></li>
-									<li><a href="javascript:renderPage('#')"><i class="feather feather-trash-2 ml-2"></i>Remove</a></li>
-									<li><a href="javascript:renderPage('#')"><i class="feather feather-settings ml-2"></i>More</a></li>
-								</ul>
-							</div>
-						</div>
-</div>
-</li>`				
-       // console.log(moment(new Date(mydata.time)).format('D/MM/YYYY-hh:mm')); 
-        
-        $('#notifications').append(note1);
-         $('#not-bell').addClass("bg-dot")
-        
-           Notification.requestPermission().then (perm =>{
-     console.log(perm)
-     if(perm === 'granted'){
-       new Notification(mydata.name+'\n'+mydata.title, {
-    body:mydata.body,
-    //tag:mydata.message,
-    icon:mydata.icon
-  })  
-     }
-   })
-newlist = `<li class="item">
-											<div class="card p-4 ">
-												<div class="d-flex">
-													<img src="`+mydata.icon+`" alt="img" class="avatar avatar-md bradius me-3">
-													<div class="me-3 mt-0 mt-sm-1 d-block">
-														<h6 class="mb-1">`+mydata.name+`</h6>
-														<span class="clearfix"></span>
-														<small>`+mydata.title+`</small>
-													</div>
-													`+mydata.body+`
-												</div>
-											</div>
-                                    </li>`;
-$('#activities').append(newlist);
+function escapeHtmlTemp(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-         var source = new EventSource('/api/push');
-        source.onmessage = function(e) {
-        //console.log('--- %o',e.data);
-        //console.log(e.data)
-        mydata = JSON.parse(e.data)
-        id = mydata.id
-        notify(id,mydata);
-          //document.getElementById('contdiv').innerHTML= '<h1>${mydata.name}</h1>';
-        }
+function safeUrlTemp(value) {
+  var str = String(value == null ? '' : value).trim();
+  if (/^https?:\/\//i.test(str) || (str.charAt(0) === '/' && str.indexOf('//') !== 0)) {
+    return escapeHtmlTemp(str).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  }
+  return '';
+}
+
+function notify(id, mydata) {
+  if (!mydata || typeof mydata !== 'object') return;
+  var safeId = escapeHtmlTemp(id);
+  var safeName = escapeHtmlTemp(mydata.name);
+  var safeTitle = escapeHtmlTemp(mydata.title);
+  var safeBody = escapeHtmlTemp(mydata.body);
+  var safeIcon = safeUrlTemp(mydata.icon);
+  var safeTime = escapeHtmlTemp(mydata.time ? moment(new Date(mydata.time)).format('D/MM/YYYY@hh:mm') : '');
+
+  var $item = $('<li class="item"></li>');
+  var $row = $('<div class="list-group-item align-items-center border-0"></div>').attr('id', String(id == null ? '' : id));
+  $row.on('click', function() { testchange(id, mydata.url); $(this).remove(); });
+  var $flex = $('<div class="d-flex"></div>');
+  $('<span class="avatar avatar-lg brround ml-3"></span>').css('background-image', safeIcon ? 'url(' + safeIcon + ')' : '').appendTo($flex);
+  var $meta = $('<div class="mt-1"></div>');
+  var $headline = $('<a class="action-btns1"></a>').text(String(mydata.name || '') + ' ');
+  $('<span class="text-muted font-weight-normal"></span>').text(String(mydata.title || '')).appendTo($headline);
+  $meta.append($headline, '<span class="clearfix"></span>');
+  $('<span class="text-muted font-weight-normal"></span>').text(String(mydata.body || '')).appendTo($meta);
+  $meta.append('<span class="clearfix"></span>');
+  $('<span class="text-muted fs-13 mr-auto"><i class="mdi mdi-clock text-muted ml-1"></i></span>').append(document.createTextNode(safeTime)).appendTo($meta);
+  $flex.append($meta);
+  $row.append($flex);
+  $item.append($row);
+
+  $('#notifications').append($item);
+  $('#not-bell').addClass('bg-dot');
+
+  if ('Notification' in window) {
+    Notification.requestPermission().then(function(perm) {
+      if (perm === 'granted') {
+        new Notification(String(mydata.name || '') + '\n' + String(mydata.title || ''), {
+          body: String(mydata.body || ''),
+          icon: safeIcon
+        });
+      }
+    });
+  }
+
+  var newlist = `<li class="item">
+    <div class="card p-4 ">
+      <div class="d-flex">
+        <img src="${safeIcon}" alt="img" class="avatar avatar-md bradius me-3">
+        <div class="me-3 mt-0 mt-sm-1 d-block">
+          <h6 class="mb-1">${safeName}</h6>
+          <span class="clearfix"></span>
+          <small>${safeTitle}</small>
+        </div>
+        ${safeBody}
+      </div>
+    </div>
+  </li>`;
+  $('#activities').append(newlist);
+}
+
+var source = new EventSource('/api/push');
+source.onmessage = function(e) {
+  try {
+    var mydata = JSON.parse(e.data);
+    notify(mydata.id, mydata);
+  } catch (err) {}
+};
 
 $.ajax({
-                       url: 'api/notifications',
-                       type: 'POST',
-                       dataType : "JSON",        
-                       data: {_csrf : csrfp },
-                       
-                       success: function(arr) {
-                      // data = JSON.parse(arr); 
-                     
-arr.forEach(myFunction);
-
-function myFunction(value, index, array) {
-//console.log(value);
-data = JSON.parse(value.data); 
-notify(value.id,data);
-//  txt += value + "<br>";
-}
-                       
-                       },
-                       error: function(err) {
-                       console.log(err);
-                       }
+  url: 'api/notifications',
+  type: 'POST',
+  dataType: 'JSON',
+  data: { _csrf: csrfp },
+  success: function(arr) {
+    if (!Array.isArray(arr)) return;
+    arr.forEach(function(value) {
+      try {
+        var data = typeof value.data === 'string' ? JSON.parse(value.data) : value.data;
+        notify(value.id, data);
+      } catch (err) {}
+    });
+  },
+  error: function() {}
 });
 
 

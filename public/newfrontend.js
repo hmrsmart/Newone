@@ -1,129 +1,63 @@
-//console.clear();
-//window.userToken = null
-const { createClient } = supabase
-//const _supabase = createClient('https://zcvcfteklhchxzkllsiu.supabase.co', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlhdCI6MTY0MjA4NzMyMCwiZXhwIjoxOTU3NjYzMzIwfQ.t-Na3Gxmi3QXBTggnbEB9FV283NfhuvAvoF_UcdArkc')
+// Safe SPA navigation helper delegating authentication to server-side Google OAuth 2.0 sessions (/auth/google).
+(function () {
+  var startingLocation = window.location.pathname + window.location.search;
 
-const _supabase = createClient('https://zcvcfteklhchxzkllsiu.supabase.co', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlhdCI6MTY0MjA4NzMyMCwiZXhwIjoxOTU3NjYzMzIwfQ.t-Na3Gxmi3QXBTggnbEB9FV283NfhuvAvoF_UcdArkc', {
-  db: {
-    schema: 'public',
-  },
-  auth: {
-    persistSession: true,
-  },
-})
+  function renderPage(mypage, skipPush) {
+    if (!mypage || typeof mypage !== 'string') return;
+    var ipage = mypage.split('?')[0].replace(/^\/+/, '');
 
-//var session = _supabase.auth.session()
-var myuser = '';
-var session = '';
-var mysessionProvider = '';
-  _supabase.auth.getSession()
-    .then(({data: { session },}) => {
- //     console.log(data)
-      session = session;
-  mysessionProvider = session.provider_token 
-          const { user } = session
-          myuser = user;
-    })
-   .catch((err) => {
-     //console.log(err.response.text)
-    })
-
-
-//console.log(myuser)
-var myurl = window.location.href;
-apage = myurl.split('#');
-if ( typeof apage[1] !== 'undefined'){
-  bpage = apage[1].split('&')
+    if (ipage === 'home' || ipage === '#' || ipage === '') {
+      if (!skipPush) {
+        history.pushState({ page: 'home' }, '', '/');
+      }
+      ipage = 'home';
+    } else {
+      if (ipage.indexOf('..') !== -1 || !/^[a-zA-Z0-9._-]+$/.test(ipage)) {
+        return;
+      }
+      if (!skipPush) {
+        history.pushState({ page: mypage }, '', mypage.charAt(0) === '/' ? mypage : '/' + mypage);
+      }
     }
 
-
-    async  function updateSigninStatus(isSignedIn) {
-        if (isSignedIn) {
-  //console.log(myuser) 
-          accessToken1 = gapi.auth2.getAuthInstance().currentUser.get().getAuthResponse().access_token;
-        const { user, error } = await _supabase.auth.signIn({accessToken:accessToken1})
-
-     console.log(accessToken1);
-   session = session
-   myuser = session.user
-  //console.log("event")
-$(".avatar,.avatar-xxl").attr("src",myuser['user_metadata']['avatar_url']);
-$(".user-name").text(myuser['user_metadata']["name"])
- renderPage(mypage)  
-        } else {
-         renderPage(startingLocation)
-        }
-      }
-
-//var { myuser, error } = await supabase.auth.api.getUser(bpage[0],)
-murl = window.location.href.split('/');
-var startingLocation = window.location.pathname+window.location.search
-//console.log(window.location.href)
-var mypage = startingLocation
-//document.addEventListener('DOMContentLoaded', function (event) {
-if(myuser == null && typeof bpage === 'undefined')gapi.auth2.getAuthInstance().signIn();
-//})
-
-
-function renderPage(mypage) {
- // if(typeof session === 'undefined' || session == null){
-// console.log(myuser)
- arpage = mypage.split('?');
- ipage = arpage[0];
-  //console.log(mypage);
-  //console.log(ipage);
-  
-  if (ipage == "home" || ipage == "#" || ipage == "/") {
-    history.pushState({ page: "home" }, null, "/")
-    ipage = "home";
-  } else {
-    history.pushState({ page: mypage }, null, mypage)
+    $.get('/' + ipage + '.ejs', function (contsy) {
+      $('#mycontent').html(contsy);
+    }).fail(function () {
+      $('#mycontent').html('<div class="alert alert-warning m-4" role="alert">تعذر تحميل الصفحة المطلوبة.</div>');
+    });
   }
-  //console.clear();
-  $.get(ipage + '.ejs', function(contsy) {
-    $("#mycontent").html(contsy)
-  })
-if(myuser){    
-$(".avatar,.avatar-xxl").attr("src",myuser['user_metadata']['avatar_url']);
-$(".user-name").text(myuser['user_metadata']["name"])
+
+  function signout() {
+    var form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/logout';
+    if (typeof csrfp !== 'undefined' && csrfp) {
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = '_csrf';
+      input.value = csrfp;
+      form.appendChild(input);
+    }
+    document.body.appendChild(form);
+    form.submit();
   }
-}
 
-function viewPage(ipage) {
-mypage = ipage.split('?')
-console.clear();  
-  console.log(mypage[0]);
-console.log(mypage[1]);
-}
-//console.log(localStorage.getItem("access_token"));
-//console.log(myuser);
+  window.renderPage = renderPage;
+  window.signout = signout;
 
-// When someone uses the browser back/forward buttons
-window.onpopstate = function(event) {
-  renderPage(event.state.page)
-}
+  window.onpopstate = function (event) {
+    if (event.state && event.state.page) {
+      renderPage(event.state.page, true);
+    }
+  };
 
-function signout(){
-gapi.auth2.getAuthInstance().signOut();
-}
-jQuery.cachedScript = function( url, options ) {
- 
-  // Allow user to set any option except for dataType, cache, and url
-  options = $.extend( options || {}, {
-    dataType: "script",
-    cache: true,
-    url: url
-  });
- 
-  // Use $.ajax() since it is more flexible than $.getScript
-  // Return the jqXHR object so we can chain callbacks
-  return jQuery.ajax( options );
-};
+  jQuery.cachedScript = function (url, options) {
+    return jQuery.ajax($.extend(options || {}, {
+      dataType: 'script',
+      cache: true,
+      url: url
+    }));
+  };
 
- // _supabase.rpc('get_empsdata')
- //   .then(({ data }) => {
- //     console.log(data)
- //   })
- //   .catch((err) => {
- //     console.log(err.response.text)
- //   })
+  renderPage(startingLocation, true);
+})();

@@ -220,18 +220,18 @@ $.ajax({
           //$('#current_page').append("loading..");
           },
       success: function(e) {
-         console.log(e);
-       $('.xp-contentbar').html('<iframe src="'+e+'" style="width:100%;height:700px;"></iframe>');
-         //alert('Success');
+         var candidate = String(e || '').trim();
+         if (/^\/uploads\/[a-zA-Z0-9._/%-]+$/.test(candidate) || /^https:\/\//i.test(candidate)) {
+           var $iframe = $('<iframe>', { src: candidate, style: 'width:100%;height:700px;' });
+           $('.xp-contentbar').empty().append($iframe);
+         } else {
+           $('.xp-contentbar').empty().append($('<div class="alert alert-warning">تعذر معاينة الملف المطلوب.</div>'));
+         }
        },
       error: function(er) {
-        alert('Error');
+        console.warn('Error loading preview');
       } 
    });    
-//$('.xp-contentbar').html('<iframe src="index_files/تنفيذ توصيات رقم 3681 في 23-11-2021.pdf" style="width:100%;height:700px;"></iframe>');
- 
-
-//<object data="index_files/2SC4106.pdf"></object>
 }
 function swaly1(){
 //var myContent = tinymce.activeEditor.getContent();

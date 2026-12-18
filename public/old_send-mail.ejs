@@ -178,18 +178,18 @@ $.ajax({
           //$('#current_page').append("loading..");
           },
       success: function(e) {
-         console.log(e);
-       $('.xp-contentbar').html('<iframe src="'+e+'" style="width:100%;height:700px;"></iframe>');
-         //alert('Success');
+         var candidate = String(e || '').trim();
+         if (/^\/uploads\/[a-zA-Z0-9._/%-]+$/.test(candidate) || /^https:\/\//i.test(candidate)) {
+           var $iframe = $('<iframe>', { src: candidate, style: 'width:100%;height:700px;' });
+           $('.xp-contentbar').empty().append($iframe);
+         } else {
+           $('.xp-contentbar').empty().append($('<div class="alert alert-warning">تعذر معاينة الملف المطلوب.</div>'));
+         }
        },
-      error: function(er) {
-        alert('Error');
+      error: function() {
+        console.warn('Error loading preview');
       } 
    });    
-//$('.xp-contentbar').html('<iframe src="index_files/تنفيذ توصيات رقم 3681 في 23-11-2021.pdf" style="width:100%;height:700px;"></iframe>');
- 
-
-//<object data="index_files/2SC4106.pdf"></object>
 }
 function swaly1(){
 //var myContent = tinymce.activeEditor.getContent();
@@ -375,11 +375,8 @@ init:  function() {
   addRemoveLinks: true,
    success:function(file, response)
         {
-        document.getElementById("viewfile").setAttribute("src", "/uploads/hridha76/"+response);
-        console.log(response)
         file.previewElement.id = response;
         attachments.push(response);
-        // file.name.dest = response.filename
         },
  removedfile: function(file) {
          //var fileName = file.name.dest; 
@@ -442,51 +439,7 @@ $("#dashboard-breadcrumb-item").text(" ارسال كتاب");
   //$('#summernote').Editor();
   //$('#summernote').Editor("setText", "Hello");
 $( "#sendsy" ).click(function() {
-//alert(gsess);
- toid = $("#to_id").val();
- emailcc = $("#emailCc").val();
- to_id = $("#to_id").val();
- subject = $("#subject").val();
- body = $("#editor1").val();
-$.ajax({                                      
-      url: 'save-data.php',              
-      type: "post",          
-      data: "toid="+toid+"&emailcc="+emailcc+"&subject="+subject+"&body="+body+"&emid="+my_id+"&to_id="+to_id,                
-      beforeSend: function() {
-          //$('#current_page').append("loading..");
-          },
-      success: function(e) {
-         //console.log(e); 
-       $.confirm({
-            title: 'ملاحظة!',
-            content: 'تم ارسال الكتاب بنجاح',
-            buttons: {
-                cancel: {
-                    text: 'موافق',
-                    btnClass: 'btn-success',
-                    action: function () {
-                }
-                },
-                sendanother: {
-                    text: 'ارسال كتاب اخر',
-                    btnClass: 'btn-warning',
-                    keys: ['enter', 'shift'],
-                    action: function(){
-                        load_inside('./mail-compose.html','xp-contentbar');
-                    }
-                },
-                gohome: {
-                    text: 'الصفح الرئيسية',
-                    btnClass: 'btn-danger',
-                    keys: ['enter', 'shift'],
-                    action: function(){
-                        load_inside('./home.html','xp-contentbar');
-                    }
-                }
-            }
-        });  
-       } 
-   });
+  send_doc();
 });
 
 // Multiple select

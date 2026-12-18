@@ -137,6 +137,11 @@ function resolveAuthorizedMailFilePath(rawFileName, req) {
     return null;
   }
 
+  const ext = path.extname(cleaned).toLowerCase();
+  if (!ALLOWED_ANALYZE_EXTENSIONS.has(ext) || ext === '.json') {
+    return null;
+  }
+
   const candidate = path.resolve(PUBLIC_ROOT, cleaned);
   if (!candidate.startsWith(PUBLIC_ROOT + path.sep)) {
     return null;

@@ -467,9 +467,9 @@
                 var formName = 'altEditor-delete-form-' + this.random_id;
                 var selector = this.modal_selector;
                 var fill = function () {
-                    var btns = '<button type="button" data-content="remove" class="btn btn-default button secondary" data-close data-dismiss="modal">' + that.language.modalClose + '</button>' +
-                        '<button type="submit"  data-content="remove" class="btn btn-danger button" id="deleteRowBtn">' + that.language.delete.button + '</button>';
-                    $(selector).find('.modal-title').html(that.language.delete.title);
+                    var btns = '<button type="button" data-content="remove" class="btn btn-default button secondary" data-close data-dismiss="modal">' + that._quoteattr(that.language.modalClose) + '</button>' +
+                        '<button type="submit"  data-content="remove" class="btn btn-danger button" id="deleteRowBtn">' + that._quoteattr(that.language.delete.button) + '</button>';
+                    $(selector).find('.modal-title').text(that.language.delete.title || '');
                     $(selector).find('.modal-body').html(that.language.deleteMessage || `<h5>Are you sure you wish to delete ${adata.count()} rows?</h5>`);
                     $(selector).find('.modal-footer').html(btns);
                     var modalContent = $(selector).find('.modal-content');
@@ -645,13 +645,13 @@
                                 // array-style select or select2
                                 for (var i = 0; i < optionsArray.length; i++) {
                                     options += "<option value='" + this._quoteattr(optionsArray[i])
-                                        + "'>" + optionsArray[i] + "</option>";
+                                        + "'>" + this._quoteattr(optionsArray[i]) + "</option>";
                                 }
                             } else {
                                 // object-style select or select2
                                 for (var x in optionsArray) {
                                     options += "<option value='" + this._quoteattr(x) + "' >"
-                                        + optionsArray[x] + "</option>";
+                                        + this._quoteattr(optionsArray[x]) + "</option>";
                                 }
                             }
 
@@ -660,7 +660,7 @@
                                 + "id='" + this._quoteattr(columnDefs[j].name) + "' "
                                 + "placeholder='" + this._quoteattr(columnDefs[j].placeholder ? columnDefs[j].placeholder : title) + "' "
                                 + "data-special='" + this._quoteattr(columnDefs[j].special) + "' "
-                                + "data-unique='" + columnDefs[j].unique + "' "
+                                + "data-unique='" + this._quoteattr(columnDefs[j].unique) + "' "
                                 + ">" + options
                                 + "</select>";
                         }
@@ -672,8 +672,8 @@
                                 + fillAttrs(columnDefs[j], ['name', 'style', 'rows', 'cols', 'maxLength', 'readonly', 'disabled', 'required'])
                                 + "placeholder='" + this._quoteattr(columnDefs[j].placeholder ? columnDefs[j].placeholder : title) + "' "
                                 + "data-special='" + this._quoteattr(columnDefs[j].special) + "' "
-                                + "data-unique='" + columnDefs[j].unique + "'>"
-                                    + (columnDefs[j].value ? columnDefs[j].value : '')
+                                + "data-unique='" + this._quoteattr(columnDefs[j].unique) + "'>"
+                                    + (columnDefs[j].value ? this._quoteattr(columnDefs[j].value) : '')
                                 + "</textarea>";
                         }
                         // Adding text-inputs and error labels, but also new HTML5 types (email, color, ...)
@@ -706,10 +706,10 @@
                 var selector = this.modal_selector;
                 var fill = function () 
                 {
-                    var btns = '<button type="button" data-content="remove" class="btn btn-default button secondary" data-dismiss="modal" data-close>' + closeCaption + '</button>' 
-                        + '<button type="submit" form="' + formName + '" data-content="remove" class="btn btn-primary button" id="' + buttonClass + '">' + buttonCaption + '</button>';
+                    var btns = '<button type="button" data-content="remove" class="btn btn-default button secondary" data-dismiss="modal" data-close>' + that._quoteattr(closeCaption) + '</button>' 
+                        + '<button type="submit" form="' + that._quoteattr(formName) + '" data-content="remove" class="btn btn-primary button" id="' + that._quoteattr(buttonClass) + '">' + that._quoteattr(buttonCaption) + '</button>';
 
-                    $(selector).find('.modal-title').html(modalTitle);
+                    $(selector).find('.modal-title').text(modalTitle || '');
                     $(selector).find('.modal-body').html(data);
                     $(selector).find('.modal-footer').html(btns);
 

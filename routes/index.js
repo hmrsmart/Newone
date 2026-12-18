@@ -169,6 +169,45 @@ const sendEvent = async (payload, destination) => {
   }
 };
 
+router.get('/firebase-messaging-sw.js', (req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  const apiKey = process.env.FCM_WEB_API_KEY || '';
+  const projectId = process.env.FCM_WEB_PROJECT_ID || '';
+  const messagingSenderId = process.env.FCM_WEB_MESSAGING_SENDER_ID || '';
+  const appId = process.env.FCM_WEB_APP_ID || '';
+
+  if (!apiKey || !projectId || !messagingSenderId || !appId) {
+    return res.send('// Firebase Cloud Messaging web config not configured in server environment.\n');
+  }
+
+  const firebaseConfig = {
+    apiKey,
+    authDomain: process.env.FCM_WEB_AUTH_DOMAIN || `${projectId}.firebaseapp.com`,
+    databaseURL: process.env.FCM_WEB_DATABASE_URL || undefined,
+    projectId,
+    storageBucket: process.env.FCM_WEB_STORAGE_BUCKET || `${projectId}.appspot.com`,
+    messagingSenderId,
+    appId,
+    measurementId: process.env.FCM_WEB_MEASUREMENT_ID || undefined,
+  };
+
+  return res.send(
+    `importScripts('https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js');\n` +
+    `importScripts('https://www.gstatic.com/firebasejs/8.10.0/firebase-messaging.js');\n` +
+    `firebase.initializeApp(${JSON.stringify(firebaseConfig)});\n` +
+    `const messaging = firebase.messaging();\n` +
+    `messaging.onBackgroundMessage(function(payload) {\n` +
+    `  const notificationTitle = (payload && payload.notification && payload.notification.title) || 'SmartUOITC';\n` +
+    `  const notificationOptions = {\n` +
+    `    body: (payload && payload.notification && payload.notification.body) || '',\n` +
+    `    icon: '/assets/smartuoitcicon.png'\n` +
+    `  };\n` +
+    `  self.registration.showNotification(notificationTitle, notificationOptions);\n` +
+    `});\n`
+  );
+});
+
 router.get('/menu', (req, res) => {
   if (!req.user) {
     return res.status(401).send('Unauthorized');
@@ -266,14 +305,19 @@ router.post('/api/postdata', ensureLoggedIn, asyncHandler(async (req, res) => {
 router.post('/api/fcm', ensureLoggedIn, asyncHandler(async (req, res) => {
   const username = req.user.username;
   const topicName = sanitizeFcmTopic(username);
+  const rawToken = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (rawToken && (rawToken.length > 512 || /\s/.test(rawToken))) {
+    return res.status(400).json({ error: 'Invalid FCM device token' });
+  }
+
   const rows = await pool.query('SELECT 1 FROM fcm_topics WHERE topic = $1', [topicName]);
   if (rows.rowCount === 0) {
     await pool.query('INSERT INTO fcm_topics (topic) VALUES ($1)', [topicName]);
   }
 
   if (fcm) {
-    if (typeof req.body.token === 'string' && req.body.token.trim()) {
-      fcm.subscribeToTopic([req.body.token.trim()], topicName, () => {});
+    if (rawToken) {
+      fcm.subscribeToTopic([rawToken], topicName, () => {});
     }
     fcm.send({
       to: `/topics/${topicName}`,
@@ -631,9 +675,23 @@ router.post('/api/search', ensureLoggedIn, asyncHandler(async (req, res) => {
 }));
 
 router.post('/api/sendbook', ensureLoggedIn, asyncHandler(async (req, res) => {
-  const toId = typeof req.body.to_id === 'string' ? req.body.to_id.trim() : '';
-  const subject = typeof req.body.subject === 'string' ? req.body.subject.trim() : '';
-  const attachs = typeof req.body.attachs === 'string' ? req.body.attachs : '';
+  const toId = typeof req.body.to_id === 'string' ? req.body.to_id.trim().slice(0, 160) : '';
+  const subject = typeof req.body.subject === 'string' ? req.body.subject.trim().slice(0, 300) : '';
+  let attachs = '';
+  if (typeof req.body.attachs === 'string' && req.body.attachs.trim()) {
+    if (req.body.attachs.length > 10000) {
+      return res.status(400).json({ error: 'Attachments payload too large' });
+    }
+    try {
+      const parsed = JSON.parse(req.body.attachs);
+      if (!Array.isArray(parsed)) {
+        return res.status(400).json({ error: 'Invalid attachments format' });
+      }
+      attachs = JSON.stringify(parsed.filter((item) => typeof item === 'string').slice(0, 50));
+    } catch {
+      return res.status(400).json({ error: 'Invalid attachments JSON' });
+    }
+  }
 
   if (!toId || !subject) {
     return res.status(400).json({ error: 'Recipient and subject are required' });

@@ -71,9 +71,14 @@ app.use((req, res, next) => {
   }
   if (
     decodedPath.startsWith('/oldfiles/') ||
+    decodedPath.startsWith('/allpages/') ||
+    decodedPath.startsWith('/urldownloadbot/') ||
+    decodedPath.startsWith('/keystone/') ||
     decodedPath.endsWith('/docker-compose.yml') ||
-    decodedPath.endsWith('.db') ||
-    decodedPath.endsWith('.env')
+    decodedPath.endsWith('/package.json') ||
+    decodedPath.endsWith('/package-lock.json') ||
+    decodedPath.endsWith('/bun.lock') ||
+    /\.(db|sqlite3?|sql|env|log|bak|ts|prisma|graphql)$/i.test(decodedPath)
   ) {
     return res.status(404).json({ error: 'Not found' });
   }
@@ -138,7 +143,13 @@ app.get('/uploads/:folder/:filename', authRouter.requireApiAuth, (req, res) => {
     return res.status(400).json({ error: 'Invalid file path' });
   }
 
+  const ext = path.extname(filename).toLowerCase();
+  const inlineSafeExtensions = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif']);
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  if (!inlineSafeExtensions.has(ext)) {
+    res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/["\\\r\n]/g, '_')}"`);
+  }
   return res.sendFile(resolvedPath, (err) => {
     if (err && !res.headersSent) {
       res.status(err.statusCode === 404 || err.code === 'ENOENT' ? 404 : 500).json({ error: 'File not found' });
@@ -180,9 +191,13 @@ app.use((req, res, next) => {
     reqPath.startsWith('/uploads/') ||
     reqPath === '/uploads' ||
     reqPath.startsWith('/oldfiles/') ||
+    reqPath.startsWith('/allpages/') ||
+    reqPath.startsWith('/urldownloadbot/') ||
+    reqPath.startsWith('/keystone/') ||
     reqPath.endsWith('/docker-compose.yml') ||
-    reqPath.endsWith('.db') ||
-    reqPath.endsWith('.env')
+    reqPath.endsWith('/package.json') ||
+    reqPath.endsWith('/package-lock.json') ||
+    /\.(db|sqlite3?|sql|env|log|bak|ts|prisma|graphql)$/i.test(reqPath)
   ) {
     return res.status(404).json({ error: 'Not found' });
   }

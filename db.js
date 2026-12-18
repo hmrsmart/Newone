@@ -167,6 +167,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS "IDX_session_expire" ON "session" ("expire");`,
   `CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
+    uid TEXT,
     name TEXT,
     email TEXT,
     username TEXT UNIQUE,
@@ -177,6 +178,8 @@ const SCHEMA_STATEMENTS = [
     linked INTEGER DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT NOW()
   );`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS uid TEXT;`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users (uid) WHERE uid IS NOT NULL;`,
   `CREATE TABLE IF NOT EXISTS departments (
     id SERIAL PRIMARY KEY,
     department_id INTEGER UNIQUE,
@@ -305,7 +308,7 @@ if (hasPostgresConfig) {
     ...pgConfig,
     max: process.env.VERCEL ? 5 : 10,
     idleTimeoutMillis: process.env.VERCEL ? 10000 : 30000,
-    connectionTimeoutMillis: 15000,
+    connectionTimeoutMillis: process.env.VERCEL ? 5000 : 12000,
   });
   pool.on('error', (err) => {
     console.error('[DB] Unexpected idle client error:', err.message);
@@ -336,20 +339,33 @@ const runSchemaSetup = async () => {
     return { ok: true, skipped: true };
   }
 
+  const maxAttempts = process.env.VERCEL ? 1 : 2;
   let lastError = null;
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     let client;
     try {
       client = await pool.connect();
-      for (const statement of SCHEMA_STATEMENTS) {
-        await client.query(statement);
+      try {
+        await client.query(SCHEMA_STATEMENTS.join('\n'));
+      } catch (batchErr) {
+        // Fallback statement-by-statement so optional ALTER/INDEX statements don't block core tables
+        for (const statement of SCHEMA_STATEMENTS) {
+          try {
+            await client.query(statement);
+          } catch (stmtErr) {
+            if (!/^(ALTER TABLE|CREATE UNIQUE INDEX)/i.test(statement.trim())) {
+              throw stmtErr;
+            }
+            console.warn('[DB] Optional migration statement skipped:', stmtErr.message);
+          }
+        }
       }
       schemaReady = true;
       return { ok: true };
     } catch (err) {
       lastError = err;
       console.error(`[DB] Schema bootstrap attempt ${attempt} failed:`, err.code || '', err.message);
-      if (attempt < 2) {
+      if (attempt < maxAttempts) {
         await new Promise((resolve) => setTimeout(resolve, 400));
       }
     } finally {

@@ -74,7 +74,13 @@
 							</div>
 						</div>
 						<ul id="myasid" class="side-menu">
-                          <%- include(typeof menuPartial !== 'undefined' && menuPartial ? menuPartial : 'emp_menu') %>
+                          <% if (typeof menuPartial !== 'undefined' && menuPartial === 'all_menu') { %>
+                            <%- include('all_menu') %>
+                          <% } else if (typeof menuPartial !== 'undefined' && menuPartial === 'hr_menu') { %>
+                            <%- include('hr_menu') %>
+                          <% } else { %>
+                            <%- include('emp_menu') %>
+                          <% } %>
 						</ul>
 					</div>
 				</aside>

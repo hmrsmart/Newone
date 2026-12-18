@@ -718,7 +718,15 @@ router.get('/', (req, res) => {
   const role = resolveUserRole(req.user);
   const menuPartial = (MENU_BY_ROLE.get(role) || 'emp_menu.ejs').replace(/\.ejs$/, '');
   res.locals.filter = null;
-  return res.render('index', { user: req.user, menuPartial });
+  const safeUser = {
+    name: '',
+    email: '',
+    picture: '',
+    position: '',
+    linked: 0,
+    ...req.user,
+  };
+  return res.render('index', { user: safeUser, menuPartial });
 });
 
 module.exports = router;

@@ -65,13 +65,22 @@ const createResilientSessionStore = () => {
           return orig(...args);
         }
         const forwardArgs = args.slice(0, lastIdx);
-        return orig(...forwardArgs, (err, ...results) => {
-          if (err) {
-            console.warn(`[Session] PGStore.${methodName} failed (${err.code || err.message}) — falling back to memory store`);
-            return memoryFallback[methodName](...args);
-          }
-          return cb(null, ...results);
-        });
+        try {
+          return orig(...forwardArgs, (err, ...results) => {
+            if (err) {
+              console.warn(`[Session] PGStore.${methodName} failed (${err.code || err.message}) — falling back to memory store`);
+              try {
+                return memoryFallback[methodName](...args);
+              } catch (memErr) {
+                return cb(memErr);
+              }
+            }
+            return cb(null, ...results);
+          });
+        } catch (syncErr) {
+          console.warn(`[Session] PGStore.${methodName} threw (${syncErr.message}) — falling back to memory store`);
+          return memoryFallback[methodName](...args);
+        }
       };
     };
 
@@ -129,13 +138,25 @@ app.use((req, res, next) => {
 
 // Ensure PostgreSQL tables exist before session, CSRF, or route handlers run
 app.use(async (req, res, next) => {
-  if (pool.hasPostgresConfig && typeof pool.ensureSchema === 'function') {
-    await pool.ensureSchema();
+  try {
+    if (pool.hasPostgresConfig && typeof pool.ensureSchema === 'function') {
+      await pool.ensureSchema();
+    }
+  } catch (err) {
+    console.error('[App] Ensure schema middleware error:', err && err.message ? err.message : err);
   }
-  next();
+  return next();
 });
 
-const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const deriveSessionFallbackSecret = () => {
+  const runtimeMaterial = process.env.DATABASE_URL || process.env.SQL_PASSWORD || '';
+  if (runtimeMaterial) {
+    return crypto.createHmac('sha256', runtimeMaterial).update('smartuoitc-session-key').digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+};
+
+const sessionSecret = process.env.SESSION_SECRET || deriveSessionFallbackSecret();
 app.use(session({
   name: authRouter.SESSION_COOKIE_NAME,
   secret: sessionSecret,
@@ -332,7 +353,13 @@ app.use((err, req, res, next) => {
   }
   res.locals.message = status >= 500 ? 'حدث خطأ في الخادم' : err.message;
   res.locals.error = {};
-  return res.status(status).render('error');
+  return res.status(status).render('error', (renderErr, html) => {
+    if (renderErr) {
+      console.error('[Error View Render Failed]', renderErr && renderErr.message ? renderErr.message : renderErr);
+      return res.status(status).send(res.locals.message);
+    }
+    return res.status(status).send(html);
+  });
 });
 
 module.exports = app;

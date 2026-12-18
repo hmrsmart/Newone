@@ -101,6 +101,25 @@ const getSessionCookieOptions = (req) => ({
   secure: Boolean(req.secure),
 });
 
+const findExistingUser = async (normalizedUid, normalizedEmail) => {
+  try {
+    const res = await pool.query(
+      'SELECT id, uid, name, email, username, picture, position, department_id, permission, linked FROM users WHERE ($1::text IS NOT NULL AND uid = $1) OR LOWER(email) = $2 OR LOWER(username) = $2 LIMIT 1',
+      [normalizedUid, normalizedEmail]
+    );
+    return { row: res.rows && res.rows[0] ? res.rows[0] : null, hasUidColumn: true };
+  } catch (err) {
+    if (err && err.code === '42703') {
+      const fallbackRes = await pool.query(
+        'SELECT id, name, email, username, picture, position, department_id, permission, linked FROM users WHERE LOWER(email) = $1 OR LOWER(username) = $1 LIMIT 1',
+        [normalizedEmail]
+      );
+      return { row: fallbackRes.rows && fallbackRes.rows[0] ? fallbackRes.rows[0] : null, hasUidColumn: false };
+    }
+    throw err;
+  }
+};
+
 const upsertVerifiedGoogleUser = async ({ uid, email, displayName, picture }) => {
   const normalizedUid = uid ? String(uid).trim() : null;
   const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -139,39 +158,62 @@ const upsertVerifiedGoogleUser = async ({ uid, email, displayName, picture }) =>
     return user;
   }
 
-  const existingUser = await pool.query(
-    'SELECT id, uid, name, email, username, picture, position, department_id, permission, linked FROM users WHERE ($1::text IS NOT NULL AND uid = $1) OR LOWER(email) = $2 OR LOWER(username) = $2 LIMIT 1',
-    [normalizedUid, normalizedEmail]
-  );
+  const { row: existingRow, hasUidColumn } = await findExistingUser(normalizedUid, normalizedEmail);
 
-  if (existingUser.rowCount > 0) {
-    const row = existingUser.rows[0];
-    await pool.query(
-      "UPDATE users SET uid = COALESCE(NULLIF($1, ''), uid), name = COALESCE(NULLIF($2, ''), name), picture = COALESCE(NULLIF($3, ''), picture) WHERE id = $4",
-      [normalizedUid || '', safeName, safePicture, row.id]
-    );
+  if (existingRow) {
+    if (hasUidColumn) {
+      await pool.query(
+        "UPDATE users SET uid = COALESCE(NULLIF($1, ''), uid), name = COALESCE(NULLIF($2, ''), name), picture = COALESCE(NULLIF($3, ''), picture) WHERE id = $4",
+        [normalizedUid || '', safeName, safePicture, existingRow.id]
+      );
+    } else {
+      await pool.query(
+        "UPDATE users SET name = COALESCE(NULLIF($1, ''), name), picture = COALESCE(NULLIF($2, ''), picture) WHERE id = $3",
+        [safeName, safePicture, existingRow.id]
+      );
+    }
     return {
-      ...row,
-      uid: normalizedUid || row.uid,
-      name: safeName || row.name,
-      picture: safePicture || row.picture,
+      ...existingRow,
+      uid: normalizedUid || existingRow.uid || null,
+      name: safeName || existingRow.name,
+      picture: safePicture || existingRow.picture,
     };
   }
 
-  const inserted = await pool.query(
-    `INSERT INTO users (uid, name, email, picture, username)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (email) DO UPDATE SET
-       uid = COALESCE(NULLIF(EXCLUDED.uid, ''), users.uid),
-       name = COALESCE(NULLIF(EXCLUDED.name, ''), users.name),
-       picture = COALESCE(NULLIF(EXCLUDED.picture, ''), users.picture)
-     RETURNING id, uid, name, email, username, picture, position, department_id, permission, linked`,
-    [normalizedUid, safeName, normalizedEmail, safePicture, normalizedEmail]
-  );
-  if (inserted.rowCount === 0 || !inserted.rows[0]) {
-    return null;
+  try {
+    const inserted = hasUidColumn
+      ? await pool.query(
+          `INSERT INTO users (uid, name, email, picture, username)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, uid, name, email, username, picture, position, department_id, permission, linked`,
+          [normalizedUid, safeName, normalizedEmail, safePicture, normalizedEmail]
+        )
+      : await pool.query(
+          `INSERT INTO users (name, email, picture, username)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, name, email, username, picture, position, department_id, permission, linked`,
+          [safeName, normalizedEmail, safePicture, normalizedEmail]
+        );
+
+    if (inserted.rowCount > 0 && inserted.rows[0]) {
+      return inserted.rows[0];
+    }
+  } catch (insertErr) {
+    if (insertErr && insertErr.code === '23505') {
+      const retry = await findExistingUser(normalizedUid, normalizedEmail);
+      if (retry.row) {
+        return {
+          ...retry.row,
+          uid: normalizedUid || retry.row.uid || null,
+          name: safeName || retry.row.name,
+          picture: safePicture || retry.row.picture,
+        };
+      }
+    }
+    throw insertErr;
   }
-  return inserted.rows[0];
+
+  return null;
 };
 
 if (hasGoogleOAuth) {
@@ -351,7 +393,9 @@ router.post('/auth/firebase', async (req, res, next) => {
       req.logIn(user, (loginErr) => {
         if (loginErr) {
           console.error('[Auth] Firebase session login error:', loginErr.message);
-          return next(loginErr);
+          return res.status(500).json({
+            error: 'تعذر حفظ جلسة تسجيل الدخول. يرجى المحاولة مرة أخرى.',
+          });
         }
         if (req.session && typeof req.session.save === 'function') {
           return req.session.save((saveErr) => {
@@ -368,7 +412,7 @@ router.post('/auth/firebase', async (req, res, next) => {
     if (req.session && typeof req.session.regenerate === 'function') {
       return req.session.regenerate((regenErr) => {
         if (regenErr) {
-          return next(regenErr);
+          console.warn('[Auth] Session regenerate warning:', regenErr.message);
         }
         return finalizeLogin();
       });
@@ -429,6 +473,14 @@ const handleGoogleCallback = (req, res, next) => {
           console.error('[Auth] Session login error:', loginErr.message);
           return next(loginErr);
         }
+        if (req.session && typeof req.session.save === 'function') {
+          return req.session.save((saveErr) => {
+            if (saveErr) {
+              console.warn('[Auth] Session save warning:', saveErr.message);
+            }
+            return res.redirect(returnTo);
+          });
+        }
         return res.redirect(returnTo);
       });
     };
@@ -436,7 +488,7 @@ const handleGoogleCallback = (req, res, next) => {
     if (req.session && typeof req.session.regenerate === 'function') {
       return req.session.regenerate((regenErr) => {
         if (regenErr) {
-          return next(regenErr);
+          console.warn('[Auth] Session regenerate warning:', regenErr.message);
         }
         return finalizeLogin();
       });

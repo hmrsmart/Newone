@@ -19,7 +19,9 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-const UPLOADS_ROOT = path.resolve(__dirname, 'public', 'uploads');
+const UPLOADS_ROOT = process.env.VERCEL
+  ? path.resolve('/tmp', 'uploads')
+  : path.resolve(__dirname, 'public', 'uploads');
 
 // Baseline HTTP security headers
 app.use((req, res, next) => {
@@ -36,18 +38,55 @@ process.on('uncaughtException', (error) => {
   console.error('[Server] Uncaught Exception:', error);
 });
 
-// Session store: reuse shared PostgreSQL config when available
-let store;
-if (pool.hasPostgresConfig) {
+// Session store: reuse shared PostgreSQL pool with resilient fallback on transient DB errors
+const createResilientSessionStore = () => {
+  const memoryFallback = new session.MemoryStore();
+  if (!pool.hasPostgresConfig) {
+    return undefined;
+  }
   try {
     const pgSession = require('connect-pg-simple')(session);
-    store = pool.pgConfig.connectionString
-      ? new pgSession({ conString: pool.pgConfig.connectionString })
-      : new pgSession({ conObject: pool.pgConfig });
+    const pgStore = new pgSession({
+      pool,
+      createTableIfMissing: true,
+      pruneSessionInterval: process.env.VERCEL ? false : 900,
+      errorLog: (err) => {
+        console.error('[Session] PostgreSQL store error:', err && err.message ? err.message : err);
+      },
+    });
+
+    const wrapMethod = (methodName) => {
+      if (typeof pgStore[methodName] !== 'function') return;
+      const orig = pgStore[methodName].bind(pgStore);
+      pgStore[methodName] = (...args) => {
+        const lastIdx = args.length - 1;
+        const cb = typeof args[lastIdx] === 'function' ? args[lastIdx] : null;
+        if (!cb) {
+          return orig(...args);
+        }
+        const forwardArgs = args.slice(0, lastIdx);
+        return orig(...forwardArgs, (err, ...results) => {
+          if (err) {
+            console.warn(`[Session] PGStore.${methodName} failed (${err.code || err.message}) — falling back to memory store`);
+            return memoryFallback[methodName](...args);
+          }
+          return cb(null, ...results);
+        });
+      };
+    };
+
+    wrapMethod('get');
+    wrapMethod('set');
+    wrapMethod('destroy');
+    wrapMethod('touch');
+    return pgStore;
   } catch (err) {
     console.warn('[AI Studio] PostgreSQL session store unavailable — using in-memory store:', err.message);
+    return undefined;
   }
-}
+};
+
+const store = createResilientSessionStore();
 
 // View engine setup
 app.set('views', path.join(__dirname, 'views'));
@@ -88,6 +127,14 @@ app.use((req, res, next) => {
   return staticMiddleware(req, res, next);
 });
 
+// Ensure PostgreSQL tables exist before session, CSRF, or route handlers run
+app.use(async (req, res, next) => {
+  if (pool.hasPostgresConfig && typeof pool.ensureSchema === 'function') {
+    await pool.ensureSchema();
+  }
+  next();
+});
+
 const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 app.use(session({
   name: authRouter.SESSION_COOKIE_NAME,
@@ -117,14 +164,16 @@ app.use(csrf());
 app.use(passport.authenticate('session'));
 
 app.use((req, res, next) => {
-  const msgs = req.session.messages || [];
+  const msgs = (req.session && req.session.messages) || [];
   res.locals.messages = msgs;
   res.locals.hasMessages = msgs.length > 0;
-  res.locals.csrfToken = req.csrfToken();
+  res.locals.csrfToken = typeof req.csrfToken === 'function' ? req.csrfToken() : '';
   res.locals.googleAuthEnabled = authRouter.isGoogleAuthEnabled;
   res.locals.allowedDomains = authRouter.allowedDomains;
   res.locals.syncfusionLicenseKey = process.env.SYNCFUSION_LICENSE_KEY || '';
-  req.session.messages = [];
+  if (req.session) {
+    req.session.messages = [];
+  }
   next();
 });
 
@@ -157,26 +206,66 @@ app.get('/uploads/:folder/:filename', authRouter.requireApiAuth, (req, res) => {
   });
 });
 
-// Optional PostGraphile endpoint — mounted AFTER session, CSRF, and auth guard
-if (process.env.DATABASE_URL) {
-  try {
-    const { postgraphile } = require('postgraphile');
-    app.use('/api/graphql', authRouter.requireApiAuth, (req, res, next) => {
-      if (!authRouter.isPrivilegedUser(req.user)) {
-        return res.status(403).json({ error: 'HR or Admin access required' });
-      }
+// Optional PostGraphile endpoint — initialized lazily AFTER schema bootstrap and auth/role guard
+if (pool.hasPostgresConfig) {
+  let postgraphileHandler = null;
+  let postgraphileInitPromise = null;
+
+  const getPostgraphileHandler = async () => {
+    if (postgraphileHandler) {
+      return postgraphileHandler;
+    }
+    if (!postgraphileInitPromise) {
+      postgraphileInitPromise = (async () => {
+        const schemaStatus = await pool.ensureSchema();
+        if (!schemaStatus || !schemaStatus.ok) {
+          throw (schemaStatus && schemaStatus.error) || new Error('Database schema not ready');
+        }
+        const { postgraphile } = require('postgraphile');
+        postgraphileHandler = postgraphile(pool, 'public', {
+          watchPg: false,
+          graphiql: false,
+          enhanceGraphiql: false,
+          simpleCollections: 'both',
+          retryOnInitFail: async (err, attempts) => {
+            console.warn(`[PostGraphile] Schema build attempt ${attempts} failed:`, err && err.message ? err.message : err);
+            if (attempts >= 2) {
+              return false;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            return true;
+          },
+          appendPlugins: [require('@graphile-contrib/pg-simplify-inflector')],
+        });
+        return postgraphileHandler;
+      })().catch((err) => {
+        console.warn('[AI Studio] PostGraphile disabled:', err && err.message ? err.message : err);
+        postgraphileInitPromise = null;
+        return null;
+      });
+    }
+    return postgraphileInitPromise;
+  };
+
+  app.use('/api/graphql', authRouter.requireApiAuth, (req, res, next) => {
+    if (!authRouter.isPrivilegedUser(req.user)) {
+      return res.status(403).json({ error: 'HR or Admin access required' });
+    }
+    return next();
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (req.path !== '/graphql' && !req.path.startsWith('/graphql/')) {
       return next();
+    }
+    return authRouter.requireApiAuth(req, res, async () => {
+      const handler = await getPostgraphileHandler();
+      if (!handler) {
+        return res.status(503).json({ error: 'GraphQL service temporarily unavailable' });
+      }
+      return handler(req, res, next);
     });
-    app.use('/api', authRouter.requireApiAuth, postgraphile(process.env.DATABASE_URL, 'public', {
-      watchPg: false,
-      graphiql: false,
-      enhanceGraphiql: false,
-      simpleCollections: 'both',
-      appendPlugins: [require('@graphile-contrib/pg-simplify-inflector')],
-    }));
-  } catch (err) {
-    console.warn('[AI Studio] PostGraphile disabled:', err.message);
-  }
+  });
 }
 
 app.use('/api/ai', aiRouter);
@@ -223,10 +312,16 @@ app.use((req, res) => {
 
 // Error handler (including CSRF errors)
 app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
   if (err.code === 'EBADCSRFTOKEN') {
     return res.status(403).json({ error: 'Invalid or missing CSRF token' });
   }
   const status = err.status || 500;
+  if (status >= 500) {
+    console.error('[Server Error]', err && err.stack ? err.stack : err);
+  }
   if (req.path.startsWith('/api/') || req.xhr) {
     return res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
   }

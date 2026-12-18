@@ -15,7 +15,9 @@ const {
 const router = express.Router();
 
 const PUBLIC_ROOT = path.resolve(__dirname, '..', 'public');
-const UPLOADS_ROOT = path.resolve(PUBLIC_ROOT, 'uploads');
+const UPLOADS_ROOT = process.env.VERCEL
+  ? path.resolve('/tmp', 'uploads')
+  : path.resolve(PUBLIC_ROOT, 'uploads');
 
 const ALLOWED_ANALYZE_EXTENSIONS = new Set([
   '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif',

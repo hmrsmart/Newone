@@ -8,7 +8,9 @@ const pool = require('../db');
 
 const router = express.Router();
 const ensureLoggedIn = requireApiAuth;
-const UPLOADS_ROOT = path.resolve(__dirname, '..', 'public', 'uploads');
+const UPLOADS_ROOT = process.env.VERCEL
+  ? path.resolve('/tmp', 'uploads')
+  : path.resolve(__dirname, '..', 'public', 'uploads');
 const VIEWS_DIR = path.resolve(__dirname, '..', 'views');
 
 const MENU_BY_ROLE = new Map([

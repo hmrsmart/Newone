@@ -2,6 +2,8 @@
 .aistudio
 uoitcbackup.sql
 public/assets/aistudio
+public/uploads
+public/upload
 URLDownloadBot
 keystone
 src

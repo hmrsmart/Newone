@@ -402,36 +402,15 @@ router.post('/auth/firebase', async (req, res, next) => {
       (req.body && req.body.next) || (req.session && req.session.returnTo)
     );
 
-    const finalizeLogin = () => {
-      req.logIn(user, (loginErr) => {
-        if (loginErr) {
-          console.error('[Auth] Firebase session login error:', loginErr.message);
-          return res.status(500).json({
-            error: 'تعذر حفظ جلسة تسجيل الدخول. يرجى المحاولة مرة أخرى.',
-          });
-        }
-        if (req.session && typeof req.session.save === 'function') {
-          return req.session.save((saveErr) => {
-            if (saveErr) {
-              console.warn('[Auth] Session save warning:', saveErr.message);
-            }
-            return res.status(200).json({ ok: true, redirect: returnTo });
-          });
-        }
-        return res.status(200).json({ ok: true, redirect: returnTo });
-      });
-    };
-
-    if (req.session && typeof req.session.regenerate === 'function') {
-      return req.session.regenerate((regenErr) => {
-        if (regenErr) {
-          console.warn('[Auth] Session regenerate warning:', regenErr.message);
-        }
-        return finalizeLogin();
-      });
-    }
-
-    return finalizeLogin();
+    return req.logIn(user, (loginErr) => {
+      if (loginErr) {
+        console.error('[Auth] Firebase session login error:', loginErr.message);
+        return res.status(500).json({
+          error: 'تعذر حفظ جلسة تسجيل الدخول. يرجى المحاولة مرة أخرى.',
+        });
+      }
+      return res.status(200).json({ ok: true, redirect: returnTo });
+    });
   } catch (err) {
     console.error('[Auth] Unexpected Firebase login error:', err && err.message ? err.message : err);
     return res.status(500).json({
@@ -479,34 +458,14 @@ const handleGoogleCallback = (req, res, next) => {
 
     const returnTo = getSafeRedirect(req.session && req.session.returnTo);
 
-    // Regenerate session ID after successful authentication to prevent session fixation.
-    const finalizeLogin = () => {
-      req.logIn(user, (loginErr) => {
-        if (loginErr) {
-          console.error('[Auth] Session login error:', loginErr.message);
-          return next(loginErr);
-        }
-        if (req.session && typeof req.session.save === 'function') {
-          return req.session.save((saveErr) => {
-            if (saveErr) {
-              console.warn('[Auth] Session save warning:', saveErr.message);
-            }
-            return res.redirect(returnTo);
-          });
-        }
-        return res.redirect(returnTo);
-      });
-    };
-
-    if (req.session && typeof req.session.regenerate === 'function') {
-      return req.session.regenerate((regenErr) => {
-        if (regenErr) {
-          console.warn('[Auth] Session regenerate warning:', regenErr.message);
-        }
-        return finalizeLogin();
-      });
-    }
-    return finalizeLogin();
+    // passport@0.7.0 req.logIn regenerates and saves the session before returning.
+    return req.logIn(user, (loginErr) => {
+      if (loginErr) {
+        console.error('[Auth] Session login error:', loginErr.message);
+        return next(loginErr);
+      }
+      return res.redirect(returnTo);
+    });
   })(req, res, next);
 };
 

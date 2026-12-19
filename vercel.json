@@ -5,15 +5,72 @@
       "src": "app.js",
       "use": "@vercel/node",
       "config": {
+        "maxLambdaSize": "50mb",
         "includeFiles": [
           "views/**",
-          "public/**",
-          "firebase-applet-config.json"
+          "firebase-applet-config.json",
+          "public/*.pdf"
         ]
       }
+    },
+    {
+      "src": "public/assets/**",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/css/**",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/icons/**",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/images/**",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/*.ejs",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/*.js",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/*.pdf",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/manifest.json",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "public/offline.html",
+      "use": "@vercel/static"
     }
   ],
   "routes": [
+    {
+      "src": "/firebase-messaging-sw\\.js",
+      "dest": "/app.js"
+    },
+    {
+      "src": "/uploads/(.*)",
+      "dest": "/app.js"
+    },
+    {
+      "src": "/(assets|css|icons|images)/(.+)",
+      "dest": "/public/$1/$2"
+    },
+    {
+      "src": "/([^/]+\\.(?:ejs|js|pdf))",
+      "dest": "/public/$1"
+    },
+    {
+      "src": "/(manifest\\.json|offline\\.html)",
+      "dest": "/public/$1"
+    },
     {
       "src": "/(.*)",
       "dest": "/app.js"

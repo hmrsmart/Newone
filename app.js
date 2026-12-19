@@ -31,13 +31,15 @@ app.use((req, res, next) => {
   next();
 });
 
-process.on('unhandledRejection', (reason) => {
-  console.error('[Server] Unhandled Rejection:', reason);
-});
+if (!process.env.VERCEL) {
+  process.on('unhandledRejection', (reason) => {
+    console.error('[Server] Unhandled Rejection:', reason);
+  });
 
-process.on('uncaughtException', (error) => {
-  console.error('[Server] Uncaught Exception:', error);
-});
+  process.on('uncaughtException', (error) => {
+    console.error('[Server] Uncaught Exception:', error);
+  });
+}
 
 // Session store: reuse shared PostgreSQL pool with resilient fallback on transient DB errors
 const createResilientSessionStore = () => {

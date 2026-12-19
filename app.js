@@ -15,6 +15,8 @@ const pool = require('./db');
 const indexRouter = require('./routes/index');
 const authRouter = require('./routes/auth');
 const aiRouter = require('./routes/ai');
+const { createStatelessSessionMiddleware, FALLBACK_SESSION_COOKIE } = require('./lib/statelessSession');
+const { getPostgraphileHandler } = require('./services/graphqlHandler');
 
 const app = express();
 app.disable('x-powered-by');
@@ -159,7 +161,11 @@ app.use(async (req, res, next) => {
 });
 
 const deriveSessionFallbackSecret = () => {
-  const runtimeMaterial = process.env.DATABASE_URL || process.env.SQL_PASSWORD || '';
+  const fbCfg = authRouter.firebaseWebConfig;
+  const firebaseMaterial = fbCfg && fbCfg.projectId && fbCfg.apiKey
+    ? `${fbCfg.projectId}:${fbCfg.apiKey}`
+    : '';
+  const runtimeMaterial = process.env.DATABASE_URL || process.env.SQL_PASSWORD || firebaseMaterial || '';
   if (runtimeMaterial) {
     return crypto.createHmac('sha256', runtimeMaterial).update('smartuoitc-session-key').digest('hex');
   }
@@ -167,29 +173,38 @@ const deriveSessionFallbackSecret = () => {
 };
 
 const sessionSecret = process.env.SESSION_SECRET || deriveSessionFallbackSecret();
-app.use(session({
-  name: authRouter.SESSION_COOKIE_NAME,
-  secret: sessionSecret,
-  resave: false,
-  saveUninitialized: false,
-  rolling: false,
-  cookie: {
-    httpOnly: true,
-    path: '/',
-    maxAge: 24 * 60 * 60 * 1000,
-    sameSite: 'lax',
-    secure: 'auto',
-  },
-  ...(store ? { store } : {}),
-}));
 
-app.use((req, res, next) => {
-  if (req.session && req.session.cookie) {
-    req.session.cookie.sameSite = req.secure ? 'none' : 'lax';
-    req.session.cookie.secure = Boolean(req.secure);
-  }
-  next();
-});
+if (pool.hasPostgresConfig) {
+  app.use(session({
+    name: authRouter.SESSION_COOKIE_NAME,
+    secret: sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    rolling: false,
+    cookie: {
+      httpOnly: true,
+      path: '/',
+      maxAge: 24 * 60 * 60 * 1000,
+      sameSite: 'lax',
+      secure: 'auto',
+    },
+    ...(store ? { store } : {}),
+  }));
+
+  app.use((req, res, next) => {
+    if (req.session && req.session.cookie) {
+      req.session.cookie.sameSite = req.secure ? 'none' : 'lax';
+      req.session.cookie.secure = Boolean(req.secure);
+    }
+    next();
+  });
+} else {
+  app.use(createStatelessSessionMiddleware({
+    secret: sessionSecret,
+    cookieName: FALLBACK_SESSION_COOKIE,
+    maxAgeMs: 24 * 60 * 60 * 1000,
+  }));
+}
 
 app.use(csrf());
 app.use(passport.authenticate('session'));
@@ -244,45 +259,6 @@ app.get('/uploads/:folder/:filename', authRouter.requireApiAuth, (req, res) => {
 
 // Optional PostGraphile endpoint — initialized lazily AFTER schema bootstrap and auth/role guard
 if (pool.hasPostgresConfig) {
-  let postgraphileHandler = null;
-  let postgraphileInitPromise = null;
-
-  const getPostgraphileHandler = async () => {
-    if (postgraphileHandler) {
-      return postgraphileHandler;
-    }
-    if (!postgraphileInitPromise) {
-      postgraphileInitPromise = (async () => {
-        const schemaStatus = await pool.ensureSchema();
-        if (!schemaStatus || !schemaStatus.ok) {
-          throw (schemaStatus && schemaStatus.error) || new Error('Database schema not ready');
-        }
-        const { postgraphile } = require('postgraphile');
-        postgraphileHandler = postgraphile(pool, 'public', {
-          watchPg: false,
-          graphiql: false,
-          enhanceGraphiql: false,
-          simpleCollections: 'both',
-          retryOnInitFail: async (err, attempts) => {
-            console.warn(`[PostGraphile] Schema build attempt ${attempts} failed:`, err && err.message ? err.message : err);
-            if (attempts >= 2) {
-              return false;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 300));
-            return true;
-          },
-          appendPlugins: [require('@graphile-contrib/pg-simplify-inflector')],
-        });
-        return postgraphileHandler;
-      })().catch((err) => {
-        console.warn('[AI Studio] PostGraphile disabled:', err && err.message ? err.message : err);
-        postgraphileInitPromise = null;
-        return null;
-      });
-    }
-    return postgraphileInitPromise;
-  };
-
   app.use('/api/graphql', authRouter.requireApiAuth, (req, res, next) => {
     if (!authRouter.isPrivilegedUser(req.user)) {
       return res.status(403).json({ error: 'HR or Admin access required' });

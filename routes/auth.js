@@ -474,7 +474,9 @@ router.get(['/auth/google/callback', '/oauth2/redirect/google'], handleGoogleCal
 
 router.post('/logout', (req, res) => {
   const clearAndRedirect = () => {
-    res.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions(req));
+    const cookieOpts = getSessionCookieOptions(req);
+    res.clearCookie(SESSION_COOKIE_NAME, cookieOpts);
+    res.clearCookie('smartcity.sess', cookieOpts);
     return res.redirect('/login');
   };
 

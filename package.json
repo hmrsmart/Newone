@@ -28,9 +28,12 @@
     "url": "https://github.com/sponsors/jaredhanson"
   },
   "license": "Unlicense",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "node ./bin/www",
-    "build": "node --check app.js bin/www db.js lib/firebaseAdmin.js routes/auth.js routes/index.js routes/ai.js services/dijlahAi.js",
+    "build": "node --check api/index.js app.js bin/www db.js lib/firebaseAdmin.js lib/statelessSession.js routes/auth.js routes/index.js routes/ai.js services/dijlahAi.js services/graphqlHandler.js",
     "start": "node ./bin/www"
   },
   "dependencies": {

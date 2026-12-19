@@ -1,79 +1,16 @@
 {
   "version": 2,
-  "builds": [
-    {
-      "src": "app.js",
-      "use": "@vercel/node",
-      "config": {
-        "maxLambdaSize": "50mb",
-        "includeFiles": [
-          "views/**",
-          "firebase-applet-config.json",
-          "public/*.pdf"
-        ]
-      }
-    },
-    {
-      "src": "public/assets/**",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/css/**",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/icons/**",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/images/**",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/*.ejs",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/*.js",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/*.pdf",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/manifest.json",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "public/offline.html",
-      "use": "@vercel/static"
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 30,
+      "memory": 1024,
+      "includeFiles": "{views/**,firebase-applet-config.json,public/*.pdf}"
     }
-  ],
-  "routes": [
+  },
+  "rewrites": [
     {
-      "src": "/firebase-messaging-sw\\.js",
-      "dest": "/app.js"
-    },
-    {
-      "src": "/uploads/(.*)",
-      "dest": "/app.js"
-    },
-    {
-      "src": "/(assets|css|icons|images)/(.+)",
-      "dest": "/public/$1/$2"
-    },
-    {
-      "src": "/([^/]+\\.(?:ejs|js|pdf))",
-      "dest": "/public/$1"
-    },
-    {
-      "src": "/(manifest\\.json|offline\\.html)",
-      "dest": "/public/$1"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "/app.js"
+      "source": "/(.*)",
+      "destination": "/api/index"
     }
   ]
 }

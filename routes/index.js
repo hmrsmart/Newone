@@ -218,12 +218,28 @@ router.get('/menu', (req, res) => {
   return res.render(page);
 });
 
+router.get('/api/health', (req, res) => {
+  return res.status(200).json({
+    ok: true,
+    serverless: Boolean(process.env.VERCEL),
+    hasPostgresConfig: Boolean(pool.hasPostgresConfig),
+    schemaReady: typeof pool.isSchemaReady === 'function' ? pool.isSchemaReady() : false,
+    configWarning: pool.configWarning || null,
+  });
+});
+
 router.get('/api/push', ensureLoggedIn, (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
-    'Connection': 'keep-alive',
+    'Connection': process.env.VERCEL ? 'close' : 'keep-alive',
     'Cache-Control': 'no-cache',
   });
+
+  // In serverless functions, persistent open sockets burn the invocation budget until 500/504 timeout.
+  if (process.env.VERCEL) {
+    res.write('retry: 20000\n\n');
+    return res.end();
+  }
 
   const clientId = req.user.username;
   sseClients.set(clientId, res);

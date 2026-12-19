@@ -302,13 +302,15 @@ const hasPostgresConfig = Boolean(pgConfig);
 let pool;
 let schemaReady = isCloudSql;
 let schemaInitPromise = null;
+let schemaCooldownUntil = 0;
 
 if (hasPostgresConfig) {
   pool = new Pool({
     ...pgConfig,
     max: process.env.VERCEL ? 5 : 10,
     idleTimeoutMillis: process.env.VERCEL ? 10000 : 30000,
-    connectionTimeoutMillis: process.env.VERCEL ? 5000 : 12000,
+    connectionTimeoutMillis: process.env.VERCEL ? 3000 : 12000,
+    query_timeout: process.env.VERCEL ? 4000 : 30000,
   });
   pool.on('error', (err) => {
     console.error('[DB] Unexpected idle client error:', err.message);
@@ -383,10 +385,16 @@ pool.ensureSchema = () => {
   if (schemaReady) {
     return Promise.resolve({ ok: true });
   }
+  if (schemaCooldownUntil && Date.now() < schemaCooldownUntil) {
+    return Promise.resolve({ ok: false, skippedCooldown: true });
+  }
   if (!schemaInitPromise) {
     schemaInitPromise = runSchemaSetup().then((res) => {
       if (!res.ok) {
         schemaInitPromise = null;
+        schemaCooldownUntil = Date.now() + (process.env.VERCEL ? 30000 : 5000);
+      } else {
+        schemaCooldownUntil = 0;
       }
       return res;
     });

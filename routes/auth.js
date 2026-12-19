@@ -268,11 +268,24 @@ if (hasGoogleOAuth) {
 }
 
 passport.serializeUser((user, cb) => {
-  process.nextTick(() => cb(null, toSessionUser(user)));
+  process.nextTick(() => {
+    try {
+      if (!user) return cb(new Error('Missing user for serialization'));
+      return cb(null, toSessionUser(user));
+    } catch (err) {
+      return cb(err);
+    }
+  });
 });
 
 passport.deserializeUser((user, cb) => {
-  process.nextTick(() => cb(null, user));
+  process.nextTick(() => {
+    try {
+      return cb(null, user || null);
+    } catch (err) {
+      return cb(err);
+    }
+  });
 });
 
 const requireApiAuth = (req, res, next) => {

@@ -1,6 +1,7 @@
 require('dotenv').config();
 
 const crypto = require('crypto');
+const fs = require('fs');
 const express = require('express');
 const path = require('path');
 const cookieParser = require('cookie-parser');
@@ -48,7 +49,7 @@ const createResilientSessionStore = () => {
     const pgSession = require('connect-pg-simple')(session);
     const pgStore = new pgSession({
       pool,
-      createTableIfMissing: !pool.isCloudSql,
+      createTableIfMissing: false,
       pruneSessionInterval: process.env.VERCEL ? false : 900,
       errorLog: (err) => {
         console.error('[Session] PostgreSQL store error:', err && err.message ? err.message : err);
@@ -97,8 +98,15 @@ const createResilientSessionStore = () => {
 
 const store = createResilientSessionStore();
 
+const viewsDir = fs.existsSync(path.join(__dirname, 'views'))
+  ? path.join(__dirname, 'views')
+  : path.join(process.cwd(), 'views');
+const publicDir = fs.existsSync(path.join(__dirname, 'public'))
+  ? path.join(__dirname, 'public')
+  : path.join(process.cwd(), 'public');
+
 // View engine setup
-app.set('views', path.join(__dirname, 'views'));
+app.set('views', viewsDir);
 app.set('view engine', 'ejs');
 app.locals.pluralize = pluralize;
 
@@ -107,7 +115,7 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(cookieParser());
 
-const staticMiddleware = express.static(path.join(__dirname, 'public'), { etag: true, dotfiles: 'ignore' });
+const staticMiddleware = express.static(publicDir, { etag: true, dotfiles: 'ignore' });
 
 // Block unauthenticated static access to uploaded user files, config files, and legacy copies
 app.use((req, res, next) => {

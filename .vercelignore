@@ -1,0 +1,11 @@
+.git
+.aistudio
+uoitcbackup.sql
+public/assets/aistudio
+URLDownloadBot
+keystone
+src
+*.db
+*.sqlite
+*.sqlite3
+*.log

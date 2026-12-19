@@ -1,7 +1,6 @@
 require('dotenv').config();
 
 const crypto = require('crypto');
-const fs = require('fs');
 const express = require('express');
 const path = require('path');
 const cookieParser = require('cookie-parser');
@@ -15,8 +14,6 @@ const pool = require('./db');
 const indexRouter = require('./routes/index');
 const authRouter = require('./routes/auth');
 const aiRouter = require('./routes/ai');
-const { createStatelessSessionMiddleware, FALLBACK_SESSION_COOKIE } = require('./lib/statelessSession');
-const { getPostgraphileHandler } = require('./services/graphqlHandler');
 
 const app = express();
 app.disable('x-powered-by');
@@ -33,15 +30,13 @@ app.use((req, res, next) => {
   next();
 });
 
-if (!process.env.VERCEL) {
-  process.on('unhandledRejection', (reason) => {
-    console.error('[Server] Unhandled Rejection:', reason);
-  });
+process.on('unhandledRejection', (reason) => {
+  console.error('[Server] Unhandled Rejection:', reason);
+});
 
-  process.on('uncaughtException', (error) => {
-    console.error('[Server] Uncaught Exception:', error);
-  });
-}
+process.on('uncaughtException', (error) => {
+  console.error('[Server] Uncaught Exception:', error);
+});
 
 // Session store: reuse shared PostgreSQL pool with resilient fallback on transient DB errors
 const createResilientSessionStore = () => {
@@ -53,7 +48,7 @@ const createResilientSessionStore = () => {
     const pgSession = require('connect-pg-simple')(session);
     const pgStore = new pgSession({
       pool,
-      createTableIfMissing: false,
+      createTableIfMissing: true,
       pruneSessionInterval: process.env.VERCEL ? false : 900,
       errorLog: (err) => {
         console.error('[Session] PostgreSQL store error:', err && err.message ? err.message : err);
@@ -70,22 +65,13 @@ const createResilientSessionStore = () => {
           return orig(...args);
         }
         const forwardArgs = args.slice(0, lastIdx);
-        try {
-          return orig(...forwardArgs, (err, ...results) => {
-            if (err) {
-              console.warn(`[Session] PGStore.${methodName} failed (${err.code || err.message}) — falling back to memory store`);
-              try {
-                return memoryFallback[methodName](...args);
-              } catch (memErr) {
-                return cb(memErr);
-              }
-            }
-            return cb(null, ...results);
-          });
-        } catch (syncErr) {
-          console.warn(`[Session] PGStore.${methodName} threw (${syncErr.message}) — falling back to memory store`);
-          return memoryFallback[methodName](...args);
-        }
+        return orig(...forwardArgs, (err, ...results) => {
+          if (err) {
+            console.warn(`[Session] PGStore.${methodName} failed (${err.code || err.message}) — falling back to memory store`);
+            return memoryFallback[methodName](...args);
+          }
+          return cb(null, ...results);
+        });
       };
     };
 
@@ -102,15 +88,8 @@ const createResilientSessionStore = () => {
 
 const store = createResilientSessionStore();
 
-const viewsDir = fs.existsSync(path.join(__dirname, 'views'))
-  ? path.join(__dirname, 'views')
-  : path.join(process.cwd(), 'views');
-const publicDir = fs.existsSync(path.join(__dirname, 'public'))
-  ? path.join(__dirname, 'public')
-  : path.join(process.cwd(), 'public');
-
 // View engine setup
-app.set('views', viewsDir);
+app.set('views', path.join(__dirname, 'views'));
 app.set('view engine', 'ejs');
 app.locals.pluralize = pluralize;
 
@@ -119,7 +98,7 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(cookieParser());
 
-const staticMiddleware = express.static(publicDir, { etag: true, dotfiles: 'ignore' });
+const staticMiddleware = express.static(path.join(__dirname, 'public'), { etag: true, dotfiles: 'ignore' });
 
 // Block unauthenticated static access to uploaded user files, config files, and legacy copies
 app.use((req, res, next) => {
@@ -150,61 +129,36 @@ app.use((req, res, next) => {
 
 // Ensure PostgreSQL tables exist before session, CSRF, or route handlers run
 app.use(async (req, res, next) => {
-  try {
-    if (pool.hasPostgresConfig && typeof pool.ensureSchema === 'function') {
-      await pool.ensureSchema();
-    }
-  } catch (err) {
-    console.error('[App] Ensure schema middleware error:', err && err.message ? err.message : err);
+  if (pool.hasPostgresConfig && typeof pool.ensureSchema === 'function') {
+    await pool.ensureSchema();
   }
-  return next();
+  next();
 });
 
-const deriveSessionFallbackSecret = () => {
-  const fbCfg = authRouter.firebaseWebConfig;
-  const firebaseMaterial = fbCfg && fbCfg.projectId && fbCfg.apiKey
-    ? `${fbCfg.projectId}:${fbCfg.apiKey}`
-    : '';
-  const runtimeMaterial = process.env.DATABASE_URL || process.env.SQL_PASSWORD || firebaseMaterial || '';
-  if (runtimeMaterial) {
-    return crypto.createHmac('sha256', runtimeMaterial).update('smartuoitc-session-key').digest('hex');
+const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+app.use(session({
+  name: authRouter.SESSION_COOKIE_NAME,
+  secret: sessionSecret,
+  resave: false,
+  saveUninitialized: false,
+  rolling: false,
+  cookie: {
+    httpOnly: true,
+    path: '/',
+    maxAge: 24 * 60 * 60 * 1000,
+    sameSite: 'lax',
+    secure: 'auto',
+  },
+  ...(store ? { store } : {}),
+}));
+
+app.use((req, res, next) => {
+  if (req.session && req.session.cookie) {
+    req.session.cookie.sameSite = req.secure ? 'none' : 'lax';
+    req.session.cookie.secure = Boolean(req.secure);
   }
-  return crypto.randomBytes(32).toString('hex');
-};
-
-const sessionSecret = process.env.SESSION_SECRET || deriveSessionFallbackSecret();
-
-if (pool.hasPostgresConfig) {
-  app.use(session({
-    name: authRouter.SESSION_COOKIE_NAME,
-    secret: sessionSecret,
-    resave: false,
-    saveUninitialized: false,
-    rolling: false,
-    cookie: {
-      httpOnly: true,
-      path: '/',
-      maxAge: 24 * 60 * 60 * 1000,
-      sameSite: 'lax',
-      secure: 'auto',
-    },
-    ...(store ? { store } : {}),
-  }));
-
-  app.use((req, res, next) => {
-    if (req.session && req.session.cookie) {
-      req.session.cookie.sameSite = req.secure ? 'none' : 'lax';
-      req.session.cookie.secure = Boolean(req.secure);
-    }
-    next();
-  });
-} else {
-  app.use(createStatelessSessionMiddleware({
-    secret: sessionSecret,
-    cookieName: FALLBACK_SESSION_COOKIE,
-    maxAgeMs: 24 * 60 * 60 * 1000,
-  }));
-}
+  next();
+});
 
 app.use(csrf());
 app.use(passport.authenticate('session'));
@@ -215,13 +169,8 @@ app.use((req, res, next) => {
   res.locals.hasMessages = msgs.length > 0;
   res.locals.csrfToken = typeof req.csrfToken === 'function' ? req.csrfToken() : '';
   res.locals.googleAuthEnabled = authRouter.isGoogleAuthEnabled;
-  res.locals.hasFirebaseAuth = authRouter.hasFirebaseAuth;
-  res.locals.hasGoogleOAuth = authRouter.hasGoogleOAuth;
-  res.locals.firebaseWebConfig = authRouter.firebaseWebConfig;
   res.locals.allowedDomains = authRouter.allowedDomains;
   res.locals.syncfusionLicenseKey = process.env.SYNCFUSION_LICENSE_KEY || '';
-  const role = req.user ? authRouter.resolveUserRole(req.user) : 'employee';
-  res.locals.menuPartial = role === 'admin' ? 'all_menu' : role === 'hr' ? 'hr_menu' : 'emp_menu';
   if (req.session) {
     req.session.messages = [];
   }
@@ -259,6 +208,45 @@ app.get('/uploads/:folder/:filename', authRouter.requireApiAuth, (req, res) => {
 
 // Optional PostGraphile endpoint — initialized lazily AFTER schema bootstrap and auth/role guard
 if (pool.hasPostgresConfig) {
+  let postgraphileHandler = null;
+  let postgraphileInitPromise = null;
+
+  const getPostgraphileHandler = async () => {
+    if (postgraphileHandler) {
+      return postgraphileHandler;
+    }
+    if (!postgraphileInitPromise) {
+      postgraphileInitPromise = (async () => {
+        const schemaStatus = await pool.ensureSchema();
+        if (!schemaStatus || !schemaStatus.ok) {
+          throw (schemaStatus && schemaStatus.error) || new Error('Database schema not ready');
+        }
+        const { postgraphile } = require('postgraphile');
+        postgraphileHandler = postgraphile(pool, 'public', {
+          watchPg: false,
+          graphiql: false,
+          enhanceGraphiql: false,
+          simpleCollections: 'both',
+          retryOnInitFail: async (err, attempts) => {
+            console.warn(`[PostGraphile] Schema build attempt ${attempts} failed:`, err && err.message ? err.message : err);
+            if (attempts >= 2) {
+              return false;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            return true;
+          },
+          appendPlugins: [require('@graphile-contrib/pg-simplify-inflector')],
+        });
+        return postgraphileHandler;
+      })().catch((err) => {
+        console.warn('[AI Studio] PostGraphile disabled:', err && err.message ? err.message : err);
+        postgraphileInitPromise = null;
+        return null;
+      });
+    }
+    return postgraphileInitPromise;
+  };
+
   app.use('/api/graphql', authRouter.requireApiAuth, (req, res, next) => {
     if (!authRouter.isPrivilegedUser(req.user)) {
       return res.status(403).json({ error: 'HR or Admin access required' });
@@ -314,7 +302,7 @@ app.get('*', (req, res) => {
     return res.render('login');
   }
   res.locals.filter = null;
-  return res.render('index', { user: req.user, menuPartial: res.locals.menuPartial });
+  return res.render('index', { user: req.user });
 });
 
 // 404 handler for unmatched non-GET routes
@@ -339,13 +327,7 @@ app.use((err, req, res, next) => {
   }
   res.locals.message = status >= 500 ? 'حدث خطأ في الخادم' : err.message;
   res.locals.error = {};
-  return res.status(status).render('error', (renderErr, html) => {
-    if (renderErr) {
-      console.error('[Error View Render Failed]', renderErr && renderErr.message ? renderErr.message : renderErr);
-      return res.status(status).send(res.locals.message);
-    }
-    return res.status(status).send(html);
-  });
+  return res.status(status).render('error');
 });
 
 module.exports = app;

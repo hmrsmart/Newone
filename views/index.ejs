@@ -11,9 +11,9 @@
 		
 		<title>جامعة تكنولوجيا المعلومات والاتصالات الذكية</title>
 
-		<link rel="icon" href="/images/uoitc-128.png" type="image/x-icon">
-<link rel="stylesheet" media="screen, print" href="/assets/app.bundle.css">
-<link rel="stylesheet" media="screen, print" href="/assets/vendors.bundle.css">
+		<link rel="icon" href="images/uoitc-128.png" type="image/x-icon">
+<link rel="stylesheet" media="screen, print" href="assets/app.bundle.css">
+<link rel="stylesheet" media="screen, print" href="assets/vendors.bundle.css">
 	
 	
 		<link href="https://cdn.jsdelivr.net/gh/hmrsmart/dayone@main/public/assets/css-rtl/style.css" rel="stylesheet">
@@ -52,35 +52,24 @@
                 
 				<aside class="app-sidebar">
 					<div class="app-sidebar__logo">
-						<a class="header-brand" href="javascript:renderPage('/')">
-							<img src="/assets/smartuoitc.png" class="header-brand-img desktop-lgo" alt="SmartUOITC">
-							<img src="/assets/smartuoitc.png" class="header-brand-img dark-logo" alt="SmartUOITC">
-							<img src="/assets/smartuoitcicon.png" class="header-brand-img mobile-logo" alt="SmartUOITC">
-							<img src="/assets/smartuoitcicon.png" class="header-brand-img darkmobile-logo" alt="SmartUOITC">
-						</a>
+						
 					</div>
 					<div class="app-sidebar3">
 						<div class="app-sidebar__user">
 							<div class="dropdown user-pro-body text-center">
 								<div class="user-pic">
-									<img src="<%= user.picture || '/assets/person_icon.svg' %>" alt="user-img" class="avatar-xxl rounded-circle mb-1">
+									<img src="<%= user.picture %>" alt="user-img" class="avatar-xxl rounded-circle mb-1">
 								</div>
 								<div class="user-info">
 									<h5 class="user-name mb-2"><%= user.name %></h5>
                          
-									<span class="text-muted app-sidebar__user-name text-sm"><%= user.position || user.email || '' %></span>
+									<span class="text-muted app-sidebar__user-name text-sm">Web Designer</span>
                                 <div id='contdiv'></div>
 								</div>
 							</div>
 						</div>
 						<ul id="myasid" class="side-menu">
-                          <% if (typeof menuPartial !== 'undefined' && menuPartial === 'all_menu') { %>
-                            <%- include('all_menu') %>
-                          <% } else if (typeof menuPartial !== 'undefined' && menuPartial === 'hr_menu') { %>
-                            <%- include('hr_menu') %>
-                          <% } else { %>
-                            <%- include('emp_menu') %>
-                          <% } %>
+                         
 						</ul>
 					</div>
 				</aside>
@@ -233,7 +222,7 @@
 										<div class="dropdown profile-dropdown">
 											<a href="javascript:renderPage('#')" class="nav-link pl-1 pr-0 leading-none" data-toggle="dropdown">
 												<span>
-													<img src="<%= user.picture || '/assets/person_icon.svg' %>" alt="img" class="avatar avatar-md bradius">
+													<img src="<%= user.picture %>" alt="img" class="avatar avatar-md bradius">
 												</span>
 											</a>
 											<div class="dropdown-menu dropdown-menu-left dropdown-menu-arrow animated">
@@ -349,8 +338,8 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-messaging.js"></script>
     
-<script src="/myfunctions.js"></script> 
-<script src="/dijlah-widget.js"></script>
+<script src="myfunctions.js"></script> 
+<script src="dijlah-widget.js"></script>
 <div class="modal fade" id="leaveapplictionmodal" tabindex="-1" aria-labelledby="exampleModalLabel" aria-hidden="true">
 				<div class="modal-dialog" role="document">
 					<div class="modal-content">

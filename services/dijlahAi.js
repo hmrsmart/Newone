@@ -1,32 +1,5 @@
 const path = require('path');
-
-let GoogleGenAIModule = null;
-let cachedGeminiClient = null;
-let cachedGeminiAudioClient = null;
-
-function getGeminiClients() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return { geminiClient: null, geminiAudioClient: null };
-  }
-  if (!GoogleGenAIModule) {
-    ({ GoogleGenAI: GoogleGenAIModule } = require('@google/genai'));
-  }
-  if (!cachedGeminiClient) {
-    cachedGeminiClient = new GoogleGenAIModule({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-  }
-  if (!cachedGeminiAudioClient) {
-    cachedGeminiAudioClient = new GoogleGenAIModule({
-      apiKey,
-      apiVersion: 'v1beta',
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-  }
-  return { geminiClient: cachedGeminiClient, geminiAudioClient: cachedGeminiAudioClient };
-}
+const { GoogleGenAI } = require('@google/genai');
 
 const DEFAULT_PROVIDER = 'gemini';
 const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
@@ -101,6 +74,23 @@ class DijlahAiError extends Error {
     this.code = code;
   }
 }
+
+// Module-scope GoogleGenAI clients (never instantiated inside handlers)
+const geminiClient = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
+
+// Dedicated v1beta client required for gemini-3.5-transcribe audio interactions
+const geminiAudioClient = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -236,8 +226,8 @@ async function getProvidersStatus(localEndpointInput) {
     providers: [
       {
         ...PROVIDERS_CATALOG.gemini,
-        configured: Boolean(process.env.GEMINI_API_KEY),
-        statusText: process.env.GEMINI_API_KEY ? 'مهيأ ومتاح (Configured)' : 'يتطلب GEMINI_API_KEY في بيئة الخادم',
+        configured: Boolean(geminiClient),
+        statusText: geminiClient ? 'مهيأ ومتاح (Configured)' : 'يتطلب GEMINI_API_KEY في بيئة الخادم',
       },
       {
         ...PROVIDERS_CATALOG.local,
@@ -285,7 +275,6 @@ function formatConversationHistory(history) {
 }
 
 async function callGemini({ model, prompt, history = [], systemInstruction, attachments = [] }) {
-  const { geminiClient, geminiAudioClient } = getGeminiClients();
   if (!geminiClient) {
     throw new DijlahAiError(
       'خدمة Gemini الافتراضية غير مفعلة حالياً لعدم توفر GEMINI_API_KEY في إعدادات بيئة الخادم. يمكنك اختيار نموذج محلي (Ollama / LM Studio) أو ضبط GEMINI_API_KEY.',

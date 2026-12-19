@@ -11,6 +11,7 @@ const ensureLoggedIn = requireApiAuth;
 const UPLOADS_ROOT = process.env.VERCEL
   ? path.resolve('/tmp', 'uploads')
   : path.resolve(__dirname, '..', 'public', 'uploads');
+const VIEWS_DIR = path.resolve(__dirname, '..', 'views');
 
 const MENU_BY_ROLE = new Map([
   ['admin', 'all_menu.ejs'],
@@ -214,32 +215,20 @@ router.get('/menu', (req, res) => {
     return res.status(401).send('Unauthorized');
   }
   const role = resolveUserRole(req.user);
-  const page = (MENU_BY_ROLE.get(role) || 'emp_menu.ejs').replace(/\.ejs$/, '');
-  return res.render(page);
-});
-
-router.get('/api/health', (req, res) => {
-  return res.status(200).json({
-    ok: true,
-    serverless: Boolean(process.env.VERCEL),
-    hasPostgresConfig: Boolean(pool.hasPostgresConfig),
-    schemaReady: typeof pool.isSchemaReady === 'function' ? pool.isSchemaReady() : false,
-    configWarning: pool.configWarning || null,
-  });
+  const page = MENU_BY_ROLE.get(role) || 'emp_menu.ejs';
+  const menuPath = path.resolve(VIEWS_DIR, page);
+  if (!menuPath.startsWith(VIEWS_DIR + path.sep)) {
+    return res.status(400).send('Invalid menu path');
+  }
+  return res.sendFile(menuPath);
 });
 
 router.get('/api/push', ensureLoggedIn, (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
-    'Connection': process.env.VERCEL ? 'close' : 'keep-alive',
+    'Connection': 'keep-alive',
     'Cache-Control': 'no-cache',
   });
-
-  // In serverless functions, persistent open sockets burn the invocation budget until 500/504 timeout.
-  if (process.env.VERCEL) {
-    res.write('retry: 20000\n\n');
-    return res.end();
-  }
 
   const clientId = req.user.username;
   sseClients.set(clientId, res);
@@ -731,18 +720,8 @@ router.get('/', (req, res) => {
   if (!req.user) {
     return res.render('home');
   }
-  const role = resolveUserRole(req.user);
-  const menuPartial = (MENU_BY_ROLE.get(role) || 'emp_menu.ejs').replace(/\.ejs$/, '');
   res.locals.filter = null;
-  const safeUser = {
-    name: '',
-    email: '',
-    picture: '',
-    position: '',
-    linked: 0,
-    ...req.user,
-  };
-  return res.render('index', { user: safeUser, menuPartial });
+  return res.render('index', { user: req.user });
 });
 
 module.exports = router;

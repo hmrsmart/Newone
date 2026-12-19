@@ -2,14 +2,12 @@ const express = require('express');
 const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20');
 const pool = require('../db');
-const { adminAuth, hasFirebaseAuth, firebaseWebConfig } = require('../lib/firebaseAdmin');
 
 const SESSION_COOKIE_NAME = 'smartcity.sid';
 
 const hasGoogleOAuth = Boolean(
   process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
 );
-const isGoogleAuthEnabled = hasGoogleOAuth || hasFirebaseAuth;
 
 const allowedDomains = (process.env.GOOGLE_ALLOWED_DOMAIN || '')
   .split(',')
@@ -51,7 +49,7 @@ const sanitizePictureUrl = (url) => {
 };
 
 // Fallback in-memory account directory when PostgreSQL is not configured.
-// Accounts are only created after Google verifies the user's identity via Firebase or OAuth 2.0.
+// Accounts are only created after Google verifies the user's identity via OAuth 2.0.
 const memoryUsersBySubject = new Map();
 let nextMemoryUserId = 1;
 
@@ -81,12 +79,11 @@ const toSessionUser = (user) => {
   const email = user.email || user.username;
   return {
     id: user.id,
-    uid: user.uid || null,
     username: user.username || email,
     email,
     name: user.name || '',
     picture: sanitizePictureUrl(user.picture),
-    position: user.position ?? '',
+    position: user.position || '',
     department_id: user.department_id ?? null,
     permission: user.permission ?? 0,
     linked: user.linked ?? 1,
@@ -100,121 +97,6 @@ const getSessionCookieOptions = (req) => ({
   sameSite: req.secure ? 'none' : 'lax',
   secure: Boolean(req.secure),
 });
-
-const findExistingUser = async (normalizedUid, normalizedEmail) => {
-  try {
-    const res = await pool.query(
-      'SELECT id, uid, name, email, username, picture, position, department_id, permission, linked FROM users WHERE ($1::text IS NOT NULL AND uid = $1) OR LOWER(email) = $2 OR LOWER(username) = $2 LIMIT 1',
-      [normalizedUid, normalizedEmail]
-    );
-    return { row: res.rows && res.rows[0] ? res.rows[0] : null, hasUidColumn: true };
-  } catch (err) {
-    if (err && err.code === '42703') {
-      const fallbackRes = await pool.query(
-        'SELECT id, name, email, username, picture, position, department_id, permission, linked FROM users WHERE LOWER(email) = $1 OR LOWER(username) = $1 LIMIT 1',
-        [normalizedEmail]
-      );
-      return { row: fallbackRes.rows && fallbackRes.rows[0] ? fallbackRes.rows[0] : null, hasUidColumn: false };
-    }
-    throw err;
-  }
-};
-
-const upsertVerifiedGoogleUser = async ({ uid, email, displayName, picture }) => {
-  const normalizedUid = uid ? String(uid).trim() : null;
-  const normalizedEmail = String(email || '').trim().toLowerCase();
-  const safeName = (displayName || normalizedEmail.split('@')[0] || 'User').trim();
-  const safePicture = sanitizePictureUrl(picture);
-
-  if (!pool.hasPostgresConfig) {
-    const subjectKey = normalizedUid || normalizedEmail;
-    let user = memoryUsersBySubject.get(subjectKey);
-    if (!user) {
-      user = Array.from(memoryUsersBySubject.values()).find(
-        (u) => String(u.email || '').toLowerCase() === normalizedEmail
-      );
-    }
-    if (!user) {
-      user = {
-        id: nextMemoryUserId++,
-        uid: normalizedUid,
-        name: safeName,
-        email: normalizedEmail,
-        username: normalizedEmail,
-        picture: safePicture,
-        position: '',
-        department_id: null,
-        permission: 0,
-        linked: 1,
-      };
-    } else {
-      user.uid = normalizedUid || user.uid;
-      user.name = safeName || user.name;
-      user.email = normalizedEmail;
-      user.username = normalizedEmail;
-      user.picture = safePicture || user.picture;
-    }
-    memoryUsersBySubject.set(subjectKey, user);
-    return user;
-  }
-
-  const { row: existingRow, hasUidColumn } = await findExistingUser(normalizedUid, normalizedEmail);
-
-  if (existingRow) {
-    if (hasUidColumn) {
-      await pool.query(
-        "UPDATE users SET uid = COALESCE(NULLIF($1, ''), uid), name = COALESCE(NULLIF($2, ''), name), picture = COALESCE(NULLIF($3, ''), picture) WHERE id = $4",
-        [normalizedUid || '', safeName, safePicture, existingRow.id]
-      );
-    } else {
-      await pool.query(
-        "UPDATE users SET name = COALESCE(NULLIF($1, ''), name), picture = COALESCE(NULLIF($2, ''), picture) WHERE id = $3",
-        [safeName, safePicture, existingRow.id]
-      );
-    }
-    return {
-      ...existingRow,
-      uid: normalizedUid || existingRow.uid || null,
-      name: safeName || existingRow.name,
-      picture: safePicture || existingRow.picture,
-    };
-  }
-
-  try {
-    const inserted = hasUidColumn
-      ? await pool.query(
-          `INSERT INTO users (uid, name, email, picture, username)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, uid, name, email, username, picture, position, department_id, permission, linked`,
-          [normalizedUid, safeName, normalizedEmail, safePicture, normalizedEmail]
-        )
-      : await pool.query(
-          `INSERT INTO users (name, email, picture, username)
-           VALUES ($1, $2, $3, $4)
-           RETURNING id, name, email, username, picture, position, department_id, permission, linked`,
-          [safeName, normalizedEmail, safePicture, normalizedEmail]
-        );
-
-    if (inserted.rowCount > 0 && inserted.rows[0]) {
-      return inserted.rows[0];
-    }
-  } catch (insertErr) {
-    if (insertErr && insertErr.code === '23505') {
-      const retry = await findExistingUser(normalizedUid, normalizedEmail);
-      if (retry.row) {
-        return {
-          ...retry.row,
-          uid: normalizedUid || retry.row.uid || null,
-          name: safeName || retry.row.name,
-          picture: safePicture || retry.row.picture,
-        };
-      }
-    }
-    throw insertErr;
-  }
-
-  return null;
-};
 
 if (hasGoogleOAuth) {
   passport.use(new GoogleStrategy({
@@ -247,45 +129,73 @@ if (hasGoogleOAuth) {
       }
 
       const displayName = (profile.displayName || email.split('@')[0]).trim();
-      const picture = profile.photos && profile.photos[0] ? profile.photos[0].value : '';
-      const user = await upsertVerifiedGoogleUser({
-        uid: null,
-        email,
-        displayName,
-        picture,
-      });
+      const picture = sanitizePictureUrl(profile.photos && profile.photos[0] ? profile.photos[0].value : '');
 
-      if (!user) {
+      // When PostgreSQL is unavailable, store verified Google accounts in memory for this runtime.
+      if (!pool.hasPostgresConfig) {
+        let user = memoryUsersBySubject.get(profile.id);
+        if (!user) {
+          user = {
+            id: nextMemoryUserId++,
+            name: displayName,
+            email,
+            username: email,
+            picture,
+            position: '',
+            department_id: null,
+            permission: 0,
+            linked: 1,
+          };
+          memoryUsersBySubject.set(profile.id, user);
+        } else {
+          user.name = displayName;
+          user.email = email;
+          user.username = email;
+          user.picture = picture;
+        }
+        return cb(null, user);
+      }
+
+      const existingUser = await pool.query(
+        'SELECT id, name, email, username, picture, department_id, permission, linked FROM users WHERE LOWER(email) = $1 OR LOWER(username) = $1 LIMIT 1',
+        [email]
+      );
+
+      if (existingUser.rowCount > 0) {
+        const row = existingUser.rows[0];
+        await pool.query(
+          'UPDATE users SET name = COALESCE(NULLIF($1, \'\'), name), picture = COALESCE(NULLIF($2, \'\'), picture) WHERE id = $3',
+          [displayName, picture, row.id]
+        );
+        return cb(null, {
+          ...row,
+          name: displayName || row.name,
+          picture: picture || row.picture,
+        });
+      }
+
+      const inserted = await pool.query(
+        'INSERT INTO users (name, email, picture, username) VALUES ($1, $2, $3, $4) RETURNING id, name, email, username, picture, department_id, permission, linked',
+        [displayName, email, picture, email]
+      );
+      if (inserted.rowCount === 0 || !inserted.rows[0]) {
         return cb(null, false, { message: 'تعذر إنشاء حساب المستخدم.' });
       }
-      return cb(null, user);
+      return cb(null, inserted.rows[0]);
     } catch (err) {
       return cb(err);
     }
   }));
-} else if (!hasFirebaseAuth) {
-  console.warn('[AI Studio] Neither Firebase Auth nor Google OAuth configured — Google Sign-In disabled');
+} else {
+  console.warn('[AI Studio] GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET not set — Google OAuth disabled');
 }
 
 passport.serializeUser((user, cb) => {
-  process.nextTick(() => {
-    try {
-      if (!user) return cb(new Error('Missing user for serialization'));
-      return cb(null, toSessionUser(user));
-    } catch (err) {
-      return cb(err);
-    }
-  });
+  process.nextTick(() => cb(null, toSessionUser(user)));
 });
 
 passport.deserializeUser((user, cb) => {
-  process.nextTick(() => {
-    try {
-      return cb(null, user || null);
-    } catch (err) {
-      return cb(err);
-    }
-  });
+  process.nextTick(() => cb(null, user));
 });
 
 const requireApiAuth = (req, res, next) => {
@@ -318,13 +228,13 @@ router.get('/auth/me', (req, res) => {
   if (!req.user) {
     return res.status(200).json({
       authenticated: false,
-      googleAuthEnabled: isGoogleAuthEnabled,
+      googleAuthEnabled: hasGoogleOAuth,
       user: null,
     });
   }
   return res.status(200).json({
     authenticated: true,
-    googleAuthEnabled: isGoogleAuthEnabled,
+    googleAuthEnabled: hasGoogleOAuth,
     user: {
       id: req.user.id,
       name: req.user.name,
@@ -333,90 +243,6 @@ router.get('/auth/me', (req, res) => {
       picture: req.user.picture,
     },
   });
-});
-
-router.post('/auth/firebase', async (req, res, next) => {
-  if (!hasFirebaseAuth || !adminAuth) {
-    return res.status(503).json({
-      error: 'تسجيل الدخول عبر Firebase غير متاح حالياً.',
-    });
-  }
-
-  try {
-    const authHeader = req.get('authorization') || '';
-    const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
-      ? authHeader.slice(7).trim()
-      : '';
-    const idToken =
-      (req.body && typeof req.body.idToken === 'string' ? req.body.idToken.trim() : '') ||
-      bearerToken;
-
-    if (!idToken) {
-      return res.status(400).json({ error: 'رمز التحقق مفقود.' });
-    }
-
-    let decoded;
-    try {
-      decoded = await adminAuth.verifyIdToken(idToken);
-    } catch (verifyErr) {
-      console.warn('[Auth] Firebase token verification failed:', verifyErr && verifyErr.message ? verifyErr.message : verifyErr);
-      return res.status(401).json({
-        error: 'تعذر التحقق من جلسة Google. يرجى المحاولة مرة أخرى.',
-      });
-    }
-
-    const email = String(decoded.email || '').trim().toLowerCase();
-    if (!email) {
-      return res.status(400).json({
-        error: 'لم يتم العثور على بريد إلكتروني في حساب Google.',
-      });
-    }
-
-    if (decoded.email_verified !== true) {
-      return res.status(403).json({
-        error: 'يرجى تأكيد بريدك الإلكتروني في Google قبل تسجيل الدخول.',
-      });
-    }
-
-    if (!isAllowedEmailDomain(email)) {
-      return res.status(403).json({
-        error: `يُسمح بتسجيل الدخول فقط عبر النطاق الرسمي (${allowedDomains.join(', ')}).`,
-      });
-    }
-
-    const displayName = String(decoded.name || email.split('@')[0]).trim();
-    const picture = String(decoded.picture || '').trim();
-
-    const user = await upsertVerifiedGoogleUser({
-      uid: decoded.uid,
-      email,
-      displayName,
-      picture,
-    });
-
-    if (!user) {
-      return res.status(500).json({ error: 'تعذر إنشاء أو تحديث حساب المستخدم.' });
-    }
-
-    const returnTo = getSafeRedirect(
-      (req.body && req.body.next) || (req.session && req.session.returnTo)
-    );
-
-    return req.logIn(user, (loginErr) => {
-      if (loginErr) {
-        console.error('[Auth] Firebase session login error:', loginErr.message);
-        return res.status(500).json({
-          error: 'تعذر حفظ جلسة تسجيل الدخول. يرجى المحاولة مرة أخرى.',
-        });
-      }
-      return res.status(200).json({ ok: true, redirect: returnTo });
-    });
-  } catch (err) {
-    console.error('[Auth] Unexpected Firebase login error:', err && err.message ? err.message : err);
-    return res.status(500).json({
-      error: 'حدث خطأ أثناء إتمام تسجيل الدخول. يرجى المحاولة مرة أخرى.',
-    });
-  }
 });
 
 const startGoogleAuth = (req, res, next) => {
@@ -458,14 +284,26 @@ const handleGoogleCallback = (req, res, next) => {
 
     const returnTo = getSafeRedirect(req.session && req.session.returnTo);
 
-    // passport@0.7.0 req.logIn regenerates and saves the session before returning.
-    return req.logIn(user, (loginErr) => {
-      if (loginErr) {
-        console.error('[Auth] Session login error:', loginErr.message);
-        return next(loginErr);
-      }
-      return res.redirect(returnTo);
-    });
+    // Regenerate session ID after successful authentication to prevent session fixation.
+    const finalizeLogin = () => {
+      req.logIn(user, (loginErr) => {
+        if (loginErr) {
+          console.error('[Auth] Session login error:', loginErr.message);
+          return next(loginErr);
+        }
+        return res.redirect(returnTo);
+      });
+    };
+
+    if (req.session && typeof req.session.regenerate === 'function') {
+      return req.session.regenerate((regenErr) => {
+        if (regenErr) {
+          return next(regenErr);
+        }
+        return finalizeLogin();
+      });
+    }
+    return finalizeLogin();
   })(req, res, next);
 };
 
@@ -474,9 +312,7 @@ router.get(['/auth/google/callback', '/oauth2/redirect/google'], handleGoogleCal
 
 router.post('/logout', (req, res) => {
   const clearAndRedirect = () => {
-    const cookieOpts = getSessionCookieOptions(req);
-    res.clearCookie(SESSION_COOKIE_NAME, cookieOpts);
-    res.clearCookie('smartcity.sess', cookieOpts);
+    res.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions(req));
     return res.redirect('/login');
   };
 
@@ -497,10 +333,7 @@ router.post('/logout', (req, res) => {
 });
 
 router.SESSION_COOKIE_NAME = SESSION_COOKIE_NAME;
-router.isGoogleAuthEnabled = isGoogleAuthEnabled;
-router.hasFirebaseAuth = hasFirebaseAuth;
-router.hasGoogleOAuth = hasGoogleOAuth;
-router.firebaseWebConfig = firebaseWebConfig;
+router.isGoogleAuthEnabled = hasGoogleOAuth;
 router.allowedDomains = allowedDomains;
 router.requireApiAuth = requireApiAuth;
 router.requirePageAuth = requirePageAuth;

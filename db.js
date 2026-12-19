@@ -60,31 +60,7 @@ const buildSslOption = (host, sslmode, existingSsl) => {
   };
 };
 
-const getCloudSqlConfig = () => {
-  const host = typeof process.env.SQL_HOST === 'string' ? process.env.SQL_HOST.trim() : '';
-  const database = typeof process.env.SQL_DB_NAME === 'string' ? process.env.SQL_DB_NAME.trim() : '';
-  const user = typeof process.env.SQL_USER === 'string' ? process.env.SQL_USER.trim() : '';
-  const password = typeof process.env.SQL_PASSWORD === 'string' ? process.env.SQL_PASSWORD : '';
-
-  if (!host || !database || !user || !password) {
-    return null;
-  }
-
-  return {
-    host,
-    database,
-    user,
-    password,
-    ssl: false,
-  };
-};
-
 const getPgConfig = () => {
-  const cloudSqlConfig = getCloudSqlConfig();
-  if (cloudSqlConfig) {
-    return cloudSqlConfig;
-  }
-
   const rawDatabaseUrl = typeof process.env.DATABASE_URL === 'string' ? process.env.DATABASE_URL.trim() : '';
 
   if (rawDatabaseUrl) {
@@ -167,7 +143,6 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS "IDX_session_expire" ON "session" ("expire");`,
   `CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
-    uid TEXT,
     name TEXT,
     email TEXT,
     username TEXT UNIQUE,
@@ -178,8 +153,6 @@ const SCHEMA_STATEMENTS = [
     linked INTEGER DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT NOW()
   );`,
-  `ALTER TABLE users ADD COLUMN IF NOT EXISTS uid TEXT;`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users (uid) WHERE uid IS NOT NULL;`,
   `CREATE TABLE IF NOT EXISTS departments (
     id SERIAL PRIMARY KEY,
     department_id INTEGER UNIQUE,
@@ -295,22 +268,19 @@ const SCHEMA_STATEMENTS = [
   );`,
 ];
 
-const isCloudSql = Boolean(getCloudSqlConfig());
 const pgConfig = getPgConfig();
 const hasPostgresConfig = Boolean(pgConfig);
 
 let pool;
-let schemaReady = isCloudSql;
+let schemaReady = false;
 let schemaInitPromise = null;
-let schemaCooldownUntil = 0;
 
 if (hasPostgresConfig) {
   pool = new Pool({
     ...pgConfig,
     max: process.env.VERCEL ? 5 : 10,
     idleTimeoutMillis: process.env.VERCEL ? 10000 : 30000,
-    connectionTimeoutMillis: process.env.VERCEL ? 3000 : 12000,
-    query_timeout: process.env.VERCEL ? 4000 : 30000,
+    connectionTimeoutMillis: 15000,
   });
   pool.on('error', (err) => {
     console.error('[DB] Unexpected idle client error:', err.message);
@@ -336,38 +306,25 @@ if (hasPostgresConfig) {
 }
 
 const runSchemaSetup = async () => {
-  if (!hasPostgresConfig || isCloudSql) {
+  if (!hasPostgresConfig) {
     schemaReady = true;
     return { ok: true, skipped: true };
   }
 
-  const maxAttempts = process.env.VERCEL ? 1 : 2;
   let lastError = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
     let client;
     try {
       client = await pool.connect();
-      try {
-        await client.query(SCHEMA_STATEMENTS.join('\n'));
-      } catch (batchErr) {
-        // Fallback statement-by-statement so optional ALTER/INDEX statements don't block core tables
-        for (const statement of SCHEMA_STATEMENTS) {
-          try {
-            await client.query(statement);
-          } catch (stmtErr) {
-            if (!/^(ALTER TABLE|CREATE UNIQUE INDEX)/i.test(statement.trim())) {
-              throw stmtErr;
-            }
-            console.warn('[DB] Optional migration statement skipped:', stmtErr.message);
-          }
-        }
+      for (const statement of SCHEMA_STATEMENTS) {
+        await client.query(statement);
       }
       schemaReady = true;
       return { ok: true };
     } catch (err) {
       lastError = err;
       console.error(`[DB] Schema bootstrap attempt ${attempt} failed:`, err.code || '', err.message);
-      if (attempt < maxAttempts) {
+      if (attempt < 2) {
         await new Promise((resolve) => setTimeout(resolve, 400));
       }
     } finally {
@@ -385,16 +342,10 @@ pool.ensureSchema = () => {
   if (schemaReady) {
     return Promise.resolve({ ok: true });
   }
-  if (schemaCooldownUntil && Date.now() < schemaCooldownUntil) {
-    return Promise.resolve({ ok: false, skippedCooldown: true });
-  }
   if (!schemaInitPromise) {
     schemaInitPromise = runSchemaSetup().then((res) => {
       if (!res.ok) {
         schemaInitPromise = null;
-        schemaCooldownUntil = Date.now() + (process.env.VERCEL ? 30000 : 5000);
-      } else {
-        schemaCooldownUntil = 0;
       }
       return res;
     });
@@ -403,7 +354,6 @@ pool.ensureSchema = () => {
 };
 
 pool.isSchemaReady = () => schemaReady;
-pool.isCloudSql = isCloudSql;
 pool.hasPostgresConfig = hasPostgresConfig;
 pool.pgConfig = pgConfig;
 pool.configWarning = configWarning;
